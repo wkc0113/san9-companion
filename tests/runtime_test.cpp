@@ -1866,7 +1866,9 @@ void economyDraftHooksTest() {
     check(load(allocBase + 0x9EC0u + 0x05u, 4) == econData + 0x10u &&
           load(allocBase + 0x9EC0u + 0x18u, 4) == 0x0125DB98u &&
           load(allocBase + 0x9EC0u + 0x39u, 4) == 0x00438D30u &&
-          load(allocBase + 0x9EC0u + 0x8Du, 4) == 0x0046F440u, "codeBeforeGoEconPe2 targets");
+          load(allocBase + 0x9EC0u + 0x8Bu, 4) == allocBase + 0xA6B0u &&
+          load(allocBase + 0x9EC0u + 0x92u, 4) == allocBase + 0xA850u &&
+          load(allocBase + 0x9EC0u + 0x9Bu, 4) == 0x0046F440u, "codeBeforeGoEconPe2 targets");
     // Verify all 13 call hook sites installed
     for (const auto& s : sites) {
         if (s.caveOffset == 0u) continue;
@@ -1900,6 +1902,429 @@ void economyDraftHooksTest() {
             check(memory[s.address + static_cast<DWORD>(i)] == s.orig[i],
                   (std::string("Economy/Draft undo restores original PE2 bytes for ") + s.label).c_str());
     std::puts("Focused Phase 2C-1 economy/draft hook checks passed; fake backend only.");
+}
+void aiCoreHooksTest() {
+    struct Site {
+        DWORD address;
+        std::vector<BYTE> orig;
+        const char* label;
+    };
+    const std::vector<Site> sites = {
+        {0x4312A3u, {0x84u},                                                                         "YearTableInvalidFlag"},
+        {0x44DB75u, {0x66u, 0x8Bu, 0x44u, 0x02u, 0x0Cu},                                             "YearTableInfo"},
+        {0x4312EEu, {0xE8u, 0xBDu, 0x5Eu, 0x19u, 0x00u},                                             "MonthTableInfo"},
+        {0x4BA102u, {0x3Cu},                                                                         "CommandOfficerEndFlag"},
+        {0x4BA251u, {0x34u},                                                                         "IntelligenceOfficerEndFlag"},
+        {0x4BA0B7u, {0x90u, 0x9Du, 0x4Bu, 0x00u},                                                    "CommandOfficerParaImm"},
+        {0x4BA1FFu, {0x40u, 0x9Eu, 0x4Bu, 0x00u},                                                    "IntelligenceOfficerParaImm"},
+        {0x4BA084u, {0xE8u, 0x57u, 0x9Du, 0xFBu, 0xFFu},                                             "DeleteMaxOfficer"},
+        {0x4C57FDu, {0xE8u, 0xDEu, 0xFCu, 0xFFu, 0xFFu},                                             "NotGetPersonQuotaNop5"},
+        {0x4B09EAu, {0xE8u, 0x01u, 0xFEu, 0xFFu, 0xFFu},                                             "GetPersonQuota"},
+        {0x4B060Cu, {0xA0u, 0x6Au, 0x47u, 0x00u},                                                    "FilterPersonMoveImm"},
+        {0x4B062Cu, {0x68u, 0x00u, 0x1Au, 0x47u, 0x00u},                                             "SelectBuildingPred1"},
+        {0x4B0881u, {0x68u, 0xB0u, 0x19u, 0x47u, 0x00u},                                             "SelectBuildingPred2"},
+        {0x4B064Au, {0xE8u, 0x61u, 0x04u, 0xF9u, 0xFFu},                                             "SelectSoldierSum"},
+        {0x4B7200u, {0x03u, 0xC6u, 0x5Eu, 0xC3u, 0xCCu, 0xCCu, 0xCCu, 0xCCu, 0xCCu, 0xCCu},         "CounselorIntPriority_S1"},
+        {0x46760Cu, {0x33u, 0xC0u},                                                                  "MeleeShipReplacedPort_S2"},
+        {0x4C5DA2u, {0x53u, 0x8Du},                                                                  "DiplomacyRankPreserve_S8"},
+        {0x49F6B6u, {0xE8u, 0x45u, 0x39u, 0xFAu, 0xFFu},                                             "GiftDiplomacy_S9"},
+        {0x49F72Bu, {0x00u},                                                                         "GiftDiplomacyMin_S9"},
+        {0x4978BCu, {0x8Bu, 0x3Du, 0x30u, 0xF3u, 0x60u, 0x00u},                                      "SurrenderCompat_S9"},
+        {0x4BD11Cu, {0xB8u, 0x1Fu, 0x85u, 0xEBu, 0x51u},                                             "PersonalityAttack_S25"},
+        {0x4C5E00u, {0x03u, 0xD1u, 0x83u, 0xFAu, 0x04u},                                             "StrategyGroup_S25"},
+    };
+    resetBackend();
+    Runtime2026 runtime(api()); version(runtime);
+    for (const auto& s : sites)
+        for (size_t i=0; i<s.orig.size(); ++i)
+            memory[s.address + static_cast<DWORD>(i)] = s.orig[i];
+    initialModify(runtime);
+    const DWORD allocBase = RuntimeTestAccess2026{runtime}.field<DWORD>(san9::layout2026::AllocationBase);
+    // Verify scratch flag & key resolved addresses in all 15 caves
+    check(memory[allocBase + 0xA140u] == 0x01u, "personQuotaFlagAddr initialized to 1");
+    check(load(allocBase + 0xA020u + 0x18u, 4) == 0x006298BCu &&
+          load(allocBase + 0xA020u + 0x1Du, 4) == 0x005C71B0u, "codeMonthTableInfoPe2 targets");
+    check(load(allocBase + 0xA080u + 0x0Au, 4) == allocBase + 0xA050u &&
+          load(allocBase + 0xA0B0u + 0x0Au, 4) == allocBase + 0xA050u, "OfficerPara -> GetOfficerType");
+    check(load(allocBase + 0xA0F0u + 0x40u, 4) == 0x005C7F80u &&
+          load(allocBase + 0xA0F0u + 0x49u, 4) == 0x00473DE0u, "codeDeleteMaxOfficerPe2 targets");
+    check(load(allocBase + 0xA150u + 0x02u, 4) == allocBase + 0xA140u &&
+          load(allocBase + 0xA150u + 0x51u, 4) == allocBase + 0xA140u &&
+          load(allocBase + 0xA150u + 0x5Au, 4) == 0x004C54E0u &&
+          load(allocBase + 0xA150u + 0x63u, 4) == 0x004B07F0u, "codeGetPersonQuotaPe2 targets");
+    check(load(allocBase + 0xA1C0u + 0x0Au, 4) == 0x004652C0u &&
+          load(allocBase + 0xA1C0u + 0x26u, 4) == allocBase + 0xA140u, "codeFilterPersonMovePe2 targets");
+    check(load(allocBase + 0xA210u + 0x03u, 4) == allocBase + 0xA140u &&
+          load(allocBase + 0xA210u + 0x0Bu, 4) == 0x00471A00u &&
+          load(allocBase + 0xA210u + 0x12u, 4) == 0x00471940u, "codeSelectBuildingPredPe2 (§3) targets");
+    check(load(allocBase + 0xA230u + 0x02u, 4) == allocBase + 0xA140u &&
+          load(allocBase + 0xA230u + 0x0Au, 4) == 0x00440AB0u &&
+          load(allocBase + 0xA230u + 0x10u, 4) == 0x00440A00u, "codeSelectSoldierSumPe2 targets");
+    check(load(allocBase + 0xA2A0u + 0x09u, 4) == (allocBase + 0xA260u) - (allocBase + 0xA2ADu) &&
+          load(allocBase + 0xA2A0u + 0x13u, 4) == 0x00443000u, "codeGiftDiplomacyPe2 (§9) targets");
+    check(load(allocBase + 0xA2D0u + 0x05u, 4) == (allocBase + 0xA260u) - (allocBase + 0xA2D9u) &&
+          load(allocBase + 0xA2D0u + 0x25u, 4) == 0x0060F330u &&
+          load(allocBase + 0xA2D0u + 0x33u, 4) == 0x00497914u &&
+          load(allocBase + 0xA2D0u + 0x39u, 4) == 0x004978D9u, "codeSurrenderCompatPe2 (§9) targets");
+    check(load(allocBase + 0xA320u + 0x2Au, 4) == 0x004BD0E3u &&
+          load(allocBase + 0xA320u + 0x30u, 4) == 0x004BD12Eu &&
+          load(allocBase + 0xA360u + 0x35u, 4) == allocBase + 0xA327u, "§25 personality & strategy targets");
+    // Verify all 22 PE2 hook & inline sites patched
+    check(memory[0x4312A3u] == 0x8Cu, "YearTableInvalidFlag patched");
+    check(memory[0x4BA102u] == 0x08u && memory[0x4BA251u] == 0x08u, "Officer end flags patched");
+    check(load(0x4BA0B7u, 4) == allocBase + 0xA080u &&
+          load(0x4BA1FFu, 4) == allocBase + 0xA0B0u &&
+          load(0x4B060Cu, 4) == allocBase + 0xA1C0u, "imm32 callback pointers patched");
+    for (DWORD i=0; i<5u; ++i)
+        check(memory[0x4C57FDu + i] == 0x90u, "NotGetPersonQuota 5B NOP applied");
+    check(memory[0x4B7200u] == 0x0Fu && memory[0x4B7209u] == 0xC3u, "§1 counselor int priority applied");
+    check(memory[0x46760Cu] == 0x8Bu && memory[0x46760Du] == 0xC3u, "§2 melee ship replaced port applied");
+    check(memory[0x4C5DA2u] == 0xEBu && memory[0x4C5DA3u] == 0x08u, "§8 diplomacy rank preserve applied");
+    check(memory[0x49F72Bu] == 0xF1u, "§9 gift diplomacy min -15 applied");
+    auto checkRel = [&](DWORD addr, BYTE opcode, DWORD caveOff, const char* lbl) {
+        const DWORD rel = (allocBase + caveOff) - (addr + 5u);
+        check(memory[addr] == opcode && load(addr + 1u, 4) == rel, lbl);
+    };
+    checkRel(0x44DB75u, 0xE8u, 0xA000u, "YearTableInfo call");
+    checkRel(0x4312EEu, 0xE8u, 0xA020u, "MonthTableInfo call");
+    checkRel(0x4BA084u, 0xE8u, 0xA0F0u, "DeleteMaxOfficer call");
+    checkRel(0x4B09EAu, 0xE8u, 0xA150u, "GetPersonQuota call");
+    checkRel(0x4B062Cu, 0xE8u, 0xA210u, "SelectBuildingPred1 call");
+    checkRel(0x4B0881u, 0xE8u, 0xA210u, "SelectBuildingPred2 call");
+    checkRel(0x4B064Au, 0xE8u, 0xA230u, "SelectSoldierSum call");
+    checkRel(0x49F6B6u, 0xE8u, 0xA2A0u, "GiftDiplomacy call");
+    checkRel(0x4978BCu, 0xE9u, 0xA2D0u, "SurrenderCompat jmp");
+    check(memory[0x4978BCu + 5u] == 0x90u, "SurrenderCompat 6B NOP pad");
+    checkRel(0x4BD11Cu, 0xE9u, 0xA320u, "PersonalityAttack jmp");
+    checkRel(0x4C5E00u, 0xE8u, 0xA360u, "StrategyGroup call");
+    // Verify runtime.undo() cleanly restores all 22 PE2 sites
+    check(runtime.undo(), "AI core hooks undo succeeds");
+    for (const auto& s : sites)
+        for (size_t i=0; i<s.orig.size(); ++i)
+            check(memory[s.address + static_cast<DWORD>(i)] == s.orig[i],
+                  (std::string("AI core undo restores original PE2 bytes for ") + s.label).c_str());
+    std::puts("Focused Phase 2C-2 AI core hook checks passed; fake backend only.");
+}
+void aiStrategyParamsTest() {
+    struct Site {
+        DWORD address;
+        std::vector<BYTE> orig;
+        const char* label;
+    };
+    const std::vector<Site> sites = {
+        {0x4C20F0u, {0x85u},                                     "DisableBurn"},
+        {0x4B83E0u, {0x8Bu, 0x44u, 0x24u},                       "DisableAlienate"},
+        {0x49C4FCu, {0x4Bu},                                     "InviteAddLoyaty"},
+        {0x46A804u, {0xE8u, 0x57u, 0xAFu, 0xF9u, 0xFFu},         "NotSureCaptive"},
+        {0x511CC0u, {0x8Bu, 0x44u, 0x24u, 0x04u, 0x53u},         "SubCounsellorJudge"},
+        {0x53186Du, {0xE8u, 0x7Cu, 0x12u, 0x0Bu, 0x00u},         "DisplayYear"},
+        {0x499AC0u, {0x5Eu, 0x89u, 0x44u, 0x24u, 0x08u},         "PhaseErrorAlienate"},
+        {0x49BA6Bu, {0x8Bu, 0xDAu, 0xC1u, 0xEBu, 0x1Fu},         "PhaseErrorInvite"},
+    };
+    resetBackend();
+    Runtime2026 runtime(api()); version(runtime);
+    for (const auto& s : sites)
+        for (size_t i=0; i<s.orig.size(); ++i)
+            memory[s.address + static_cast<DWORD>(i)] = s.orig[i];
+    memory[0x49C3FCu] = 0xF6u; // Guard against 0x49C3FC (-0x100) regression inside call 0x405760
+    auto setParams = [&](DWORD burn, DWORD alienate, DWORD captive, DWORD judge, DWORD yearDiff, DWORD friendAlienate) {
+        RuntimeTestAccess2026 access{runtime};
+        access.field<DWORD>(san9::injection2026::DisableBurnEnabled) = burn;
+        access.field<DWORD>(san9::injection2026::DisableAlienateEnabled) = alienate;
+        access.field<DWORD>(san9::injection2026::NotSureCaptiveEnabled) = captive;
+        access.field<DWORD>(san9::injection2026::SubCounsellorJudgeEnabled) = judge;
+        access.field<DWORD>(san9::injection2026::YearDifference) = yearDiff;
+        access.field<DWORD>(san9::injection2026::FriendToAlienateEnabled) = friendAlienate;
+    };
+    // 1. Default / OFF state
+    setParams(0u, 0u, 0u, 0u, 0u, 0u);
+    initialModify(runtime);
+    const DWORD allocBase = RuntimeTestAccess2026{runtime}.field<DWORD>(san9::layout2026::AllocationBase);
+    check(memory[0x4C20F0u] == 0x85u, "DisableBurn OFF");
+    check(memory[0x4B83E0u] == 0x8Bu && memory[0x4B83E1u] == 0x44u && memory[0x4B83E2u] == 0x24u, "DisableAlienate OFF");
+    check(memory[0x49C4FCu] == 0x4Bu, "InviteAddLoyaty OFF");
+    check(load(allocBase + 0xA3C0u + 0x0Cu, 4) == 0x004505B0u &&
+          memory[allocBase + 0xA3C0u + 0x23u] == 5u &&
+          memory[allocBase + 0xA3C0u + 0x3Fu] == 1u, "SubCounsellorJudge OFF");
+    check(load(allocBase + 0xA00Cu, 4) == 0u, "YearDifference 0");
+    for (const auto& s : sites) {
+        if (s.address == 0x511CC0u) continue;
+        for (size_t i=0; i<s.orig.size(); ++i)
+            check(memory[s.address + static_cast<DWORD>(i)] == s.orig[i],
+                  (std::string("Phase 2C-3A default OFF keeps vanilla bytes for ") + s.label).c_str());
+    }
+    // 2. Enable all 6 parameters
+    setParams(1u, 1u, 1u, 1u, 291u, 1u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    check(memory[0x4C20F0u] == 0x33u, "DisableBurn ON");
+    check(memory[0x4B83E0u] == 0x33u && memory[0x4B83E1u] == 0xC0u && memory[0x4B83E2u] == 0xC3u, "DisableAlienate ON");
+    check(memory[0x49C4FCu] == 0x2Du, "InviteAddLoyaty ON (45)");
+    check(memory[0x49C3FCu] == 0xF6u, "0x49C3FC call 0x405760 byte untouched");
+    check(memory[allocBase + 0xA3C0u + 0x23u] == 9u && memory[allocBase + 0xA3C0u + 0x3Fu] == 3u, "SubCounsellorJudge ON");
+    check(load(allocBase + 0xA00Cu, 4) == 291u && load(allocBase + 0xA410u + 0x02u, 4) == 291u, "YearDifference 291");
+    check(load(allocBase + 0xA3A0u + 0x0Bu, 4) == 0x00405760u, "codeNotSureCaptivePe2 target");
+    check(load(allocBase + 0xA410u + 0x0Fu, 4) == 0x005E2AEEu, "codeDisplayYearPe2 sprintf target");
+    check(load(allocBase + 0xA440u + 0x1Cu, 4) == 0x0044F670u, "codePhaseErrorAlienatePe2 target");
+    auto checkRel = [&](DWORD addr, BYTE opcode, DWORD caveOff, const char* lbl) {
+        const DWORD rel = (allocBase + caveOff) - (addr + 5u);
+        check(memory[addr] == opcode && load(addr + 1u, 4) == rel, lbl);
+    };
+    checkRel(0x46A804u, 0xE8u, 0xA3A0u, "NotSureCaptive call ON");
+    checkRel(0x511CC0u, 0xE9u, 0xA3C0u, "SubCounsellorJudge jmp");
+    checkRel(0x53186Du, 0xE8u, 0xA410u, "DisplayYear call ON");
+    checkRel(0x499AC0u, 0xE8u, 0xA440u, "PhaseErrorAlienate call ON");
+    checkRel(0x49BA6Bu, 0xE8u, 0xA490u, "PhaseErrorInvite call ON");
+    // 3. Toggle all back OFF
+    setParams(0u, 0u, 0u, 0u, 0u, 0u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    check(memory[allocBase + 0xA3C0u + 0x23u] == 5u && memory[allocBase + 0xA3C0u + 0x3Fu] == 1u, "SubCounsellorJudge toggled OFF");
+    for (const auto& s : sites) {
+        if (s.address == 0x511CC0u) continue;
+        for (size_t i=0; i<s.orig.size(); ++i)
+            check(memory[s.address + static_cast<DWORD>(i)] == s.orig[i],
+                  (std::string("Phase 2C-3A toggle OFF restores vanilla bytes for ") + s.label).c_str());
+    }
+    // 4. Re-enable and verify runtime.undo() restores all 8 sites
+    setParams(1u, 1u, 1u, 1u, 291u, 1u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    check(runtime.undo(), "Phase 2C-3A undo succeeds");
+    for (const auto& s : sites)
+        for (size_t i=0; i<s.orig.size(); ++i)
+            check(memory[s.address + static_cast<DWORD>(i)] == s.orig[i],
+                  (std::string("Phase 2C-3A undo restores vanilla bytes for ") + s.label).c_str());
+    std::puts("Focused Phase 2C-3A AI strategy parameter checks passed; fake backend only.");
+}
+void aiMilitaryParamsTest() {
+    struct Site {
+        DWORD address;
+        std::vector<BYTE> orig;
+        const char* label;
+    };
+    const std::vector<Site> sites = {
+        {0x4BC1C3u, {0x8Bu, 0x46u, 0x0Cu, 0x33u, 0xC9u, 0x85u, 0xC0u, 0x0Fu, 0x9Fu, 0xC1u,
+                     0xC7u, 0x84u, 0x24u, 0x34u, 0x04u, 0x00u, 0x00u, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0x8Bu, 0xF1u}, "Parameter1165"},
+        {0x4BEBD1u, {0xE8u, 0x2Au, 0x77u, 0xFFu, 0xFFu}, "TryInviteCaptive"},
+        {0x4A9BBDu, {0xE8u, 0x4Eu, 0xAEu, 0xFCu, 0xFFu}, "MainForceDispatch"},
+        {0x4BD789u, {0xE8u, 0xD2u, 0xA0u, 0xFFu, 0xFFu}, "TestNotNullCity"},
+        {0x4BD874u, {0xD8u, 0xD7u, 0xFFu, 0xFFu},        "GoalNullCity"},
+        {0x5185E1u, {0xE8u, 0x5Au, 0x6Eu, 0xF5u, 0xFFu}, "BeforeGo"},
+        {0x4AD59Du, {0x85u},                             "KillPersonProp"},
+    };
+    resetBackend();
+    Runtime2026 runtime(api()); version(runtime);
+    for (const auto& s : sites)
+        for (size_t i=0; i<s.orig.size(); ++i)
+            memory[s.address + static_cast<DWORD>(i)] = s.orig[i];
+    memory[0x4AD548u] = 0x85u; // Guard against old wrong KillPersonPropAddr 0x4AD548 (IsKindOf check)
+    auto setParams = [&](DWORD param1165, DWORD friendAlienate, DWORD municipalDraft, DWORD attackDisorder, DWORD natureAttract) {
+        RuntimeTestAccess2026 access{runtime};
+        access.field<DWORD>(san9::injection2026::Parameter1165) = param1165;
+        access.field<DWORD>(san9::injection2026::FriendToAlienateEnabled) = friendAlienate;
+        access.field<DWORD>(san9::injection2026::MunicipalDraftEnabled) = municipalDraft;
+        access.field<DWORD>(san9::injection2026::NpcAttackDisorder) = attackDisorder;
+        access.field<DWORD>(san9::injection2026::NatureAttractCoef) = natureAttract;
+        access.field<DWORD>(san9::injection2026::DisableKillPersonEnabled) = param1165;
+        access.field<DWORD>(san9::injection2026::FightSubIncomeCoef) = 0u;
+        access.field<DWORD>(san9::injection2026::NullCitySubMunicipalEnabled) = 0u;
+        access.field<DWORD>(san9::injection2026::NpcAllieAttackEnabled) = 0u;
+        access.field<DWORD>(san9::injection2026::EnableRelayDispatchEnabled) = 0u;
+    };
+    // 1. Default / OFF state
+    setParams(0u, 0u, 0u, 0u, 0u);
+    initialModify(runtime);
+    const DWORD allocBase = RuntimeTestAccess2026{runtime}.field<DWORD>(san9::layout2026::AllocationBase);
+    check(memory[0x4BC1C3u + 8u] == 0x83u && memory[0x4BC1C3u + 9u] == 0xE6u, "Parameter1165 OFF (and esi, 0)");
+    for (size_t i=0; i<5u; ++i)
+        check(memory[0x4BEBD1u + static_cast<DWORD>(i)] == sites[1].orig[i], "TryInviteCaptive OFF keeps vanilla bytes");
+    check(memory[allocBase + 0xA550u + 0x33u] == 0x03u, "MunicipalDraftEnabled OFF (+0x33 == 0x03)");
+    check(memory[allocBase + 0xA4A0u] == 0u, "NpcAttackDisorder 0 -> npcAttackIntensive 0");
+    check(memory[allocBase + 0xA4A1u] == 0u, "NatureAttractCoef 0");
+    check(load(0x4BD874u, 4) == 0xFFFFFE98u, "GoalNullCity applied (-360)");
+    auto checkRel = [&](DWORD addr, DWORD caveOff, const char* lbl) {
+        const DWORD rel = (allocBase + caveOff) - (addr + 5u);
+        check(memory[addr] == 0xE8u && load(addr + 1u, 4) == rel, lbl);
+    };
+    checkRel(0x4A9BBDu, 0xA550u, "MainForceDispatch call");
+    checkRel(0x4BD789u, 0xA5C0u, "TestNotNullCity call");
+    for (size_t i=0; i<5u; ++i)
+        check(memory[0x5185E1u + static_cast<DWORD>(i)] == sites[5].orig[i], "BeforeGo untouched when all 3 triggers OFF");
+    // 2. Enable / custom values
+    setParams(1u, 1u, 1u, 3u, 6u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    check(memory[0x4BC1C3u + 8u] == 0x89u && memory[0x4BC1C3u + 9u] == 0x75u, "Parameter1165 ON (mov [ebp+0], esi)");
+    check(memory[0x4AD59Du] == 0x33u && memory[0x4AD548u] == 0x85u, "DisableKillPersonEnabled ON patches 0x4AD59D and leaves 0x4AD548 untouched");
+    checkRel(0x4BEBD1u, 0xA4B0u, "TryInviteCaptive call ON");
+    check(memory[allocBase + 0xA550u + 0x33u] == 0x00u, "MunicipalDraftEnabled ON (+0x33 == 0x00)");
+    check(memory[allocBase + 0xA4A0u] == 7u, "NpcAttackDisorder 3 -> npcAttackIntensive 7");
+    check(memory[allocBase + 0xA4A1u] == 6u, "NatureAttractCoef 6");
+    checkRel(0x5185E1u, 0x9EC0u, "BeforeGo hooked when NatureAttractCoef != 0");
+    check(load(allocBase + 0xA5C0u + 0x22u, 4) == allocBase + 0xA600u &&
+          load(allocBase + 0xA600u + 0x60u, 4) == allocBase + 0xA4A0u &&
+          load(allocBase + 0xA6B0u + 0x03u, 4) == allocBase + 0xA4A1u, "Phase 2C-3B1 cave fixups");
+    // 3. Toggle back OFF
+    setParams(0u, 0u, 0u, 0u, 0u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    check(memory[0x4BC1C3u + 8u] == 0x83u && memory[0x4BC1C3u + 9u] == 0xE6u, "Parameter1165 toggled OFF");
+    check(memory[0x4AD59Du] == 0x85u && memory[0x4AD548u] == 0x85u, "DisableKillPersonEnabled OFF restores 0x4AD59D");
+    check(memory[allocBase + 0xA550u + 0x33u] == 0x03u, "MunicipalDraftEnabled toggled OFF");
+    check(memory[allocBase + 0xA4A0u] == 0u && memory[allocBase + 0xA4A1u] == 0u, "Disorder & NatureAttract reset to 0");
+    for (size_t i=0; i<5u; ++i) {
+        check(memory[0x4BEBD1u + static_cast<DWORD>(i)] == sites[1].orig[i], "TryInviteCaptive toggle OFF restored");
+        check(memory[0x5185E1u + static_cast<DWORD>(i)] == sites[5].orig[i], "BeforeGo toggle OFF restored");
+    }
+    // 4. Re-enable and verify runtime.undo() restores all seeded PE2 sites
+    setParams(1u, 1u, 1u, 3u, 6u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    check(runtime.undo(), "Phase 2C-3B1 undo succeeds");
+    for (const auto& s : sites)
+        for (size_t i=0; i<s.orig.size(); ++i)
+            check(memory[s.address + static_cast<DWORD>(i)] == s.orig[i],
+                  (std::string("Phase 2C-3B1 undo restores vanilla bytes for ") + s.label).c_str());
+    std::puts("Focused Phase 2C-3B1 AI military parameter checks passed; fake backend only.");
+}
+void aiAllieAndBaramTest() {
+    struct Site {
+        DWORD address;
+        std::vector<BYTE> orig;
+        const char* label;
+    };
+    const std::vector<Site> sites = {
+        {0x5185E1u, {0xE8u, 0x5Au, 0x6Eu, 0xF5u, 0xFFu},        "BeforeGo"},
+        {0x4BD83Du, {0xE8u, 0x6Eu, 0xFCu, 0xFFu, 0xFFu},        "GetPlayerCity"},
+        {0x4BB64Au, {0x3Bu, 0x87u, 0xB8u, 0x00u, 0x00u, 0x00u}, "AllieAttack"},
+        {0x4690D1u, {0xE8u, 0xAAu, 0xC0u, 0xFFu, 0xFFu},        "NotAttackNearTroop"},
+        {0x4BC1DEu, {0xE8u, 0x0Du, 0x54u, 0xFBu, 0xFFu},        "UseBaramArray"},
+    };
+    resetBackend();
+    Runtime2026 runtime(api()); version(runtime);
+    for (const auto& s : sites)
+        for (size_t i=0; i<s.orig.size(); ++i)
+            memory[s.address + static_cast<DWORD>(i)] = s.orig[i];
+    auto setParams = [&](DWORD allieAttack, DWORD baramArray) {
+        RuntimeTestAccess2026 access{runtime};
+        access.field<DWORD>(san9::injection2026::NpcAllieAttackEnabled) = allieAttack;
+        access.field<DWORD>(san9::injection2026::EnableBaramArrayEnabled) = baramArray;
+        access.field<DWORD>(san9::injection2026::FightSubIncomeCoef) = 0u;
+        access.field<DWORD>(san9::injection2026::NullCitySubMunicipalEnabled) = 0u;
+        access.field<DWORD>(san9::injection2026::NatureAttractCoef) = 0u;
+        access.field<DWORD>(san9::injection2026::EnableRelayDispatchEnabled) = 0u;
+    };
+    // 1. Default / OFF state
+    setParams(0u, 0u);
+    initialModify(runtime);
+    const DWORD allocBase = RuntimeTestAccess2026{runtime}.field<DWORD>(san9::layout2026::AllocationBase);
+    for (const auto& s : sites)
+        for (size_t i=0; i<s.orig.size(); ++i)
+            check(memory[s.address + static_cast<DWORD>(i)] == s.orig[i],
+                  (std::string("Phase 2C-3B2A default OFF keeps vanilla bytes for ") + s.label).c_str());
+    // 2. Enable both
+    setParams(1u, 1u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    auto checkRel = [&](DWORD addr, DWORD caveOff, const char* lbl) {
+        const DWORD rel = (allocBase + caveOff) - (addr + 5u);
+        check(memory[addr] == 0xE8u && load(addr + 1u, 4) == rel, lbl);
+    };
+    checkRel(0x5185E1u, 0x9EC0u, "BeforeGo hooked when NpcAllieAttackEnabled ON");
+    checkRel(0x4BD83Du, 0xA8D0u, "GetPlayerCity hooked ON");
+    checkRel(0x4BB64Au, 0xA990u, "AllieAttack hooked ON");
+    check(memory[0x4BB64Au + 5u] == 0x90u, "AllieAttack 6B NOP pad");
+    checkRel(0x4690D1u, 0xA9D0u, "NotAttackNearTroop hooked ON");
+    checkRel(0x4BC1DEu, 0xAA30u, "UseBaramArray hooked ON");
+    check(load(allocBase + 0xA850u + 0x04u, 4) == allocBase + 0xA750u &&
+          load(allocBase + 0xA850u + 0x12u, 4) == allocBase + 0xAC00u &&
+          load(allocBase + 0xA850u + 0x1Cu, 4) == allocBase + 0xA750u &&
+          load(allocBase + 0xA8D0u + 0x5Cu, 4) == allocBase + 0xA750u &&
+          load(allocBase + 0xA8D0u + 0x87u, 4) == allocBase + 0xA750u + 50u &&
+          load(allocBase + 0xA9D0u + 0x39u, 4) == 0x004435D0u &&
+          load(allocBase + 0xAA30u + 0x66u, 4) == 0x004715F0u, "Phase 2C-3B2A cave targets");
+    // 3. Toggle both OFF
+    setParams(0u, 0u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    for (const auto& s : sites)
+        for (size_t i=0; i<s.orig.size(); ++i)
+            check(memory[s.address + static_cast<DWORD>(i)] == s.orig[i],
+                  (std::string("Phase 2C-3B2A toggle OFF restores vanilla bytes for ") + s.label).c_str());
+    // 4. Re-enable and verify runtime.undo() restores all 5 sites
+    setParams(1u, 1u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    check(runtime.undo(), "Phase 2C-3B2A undo succeeds");
+    for (const auto& s : sites)
+        for (size_t i=0; i<s.orig.size(); ++i)
+            check(memory[s.address + static_cast<DWORD>(i)] == s.orig[i],
+                  (std::string("Phase 2C-3B2A undo restores vanilla bytes for ") + s.label).c_str());
+    std::puts("Focused Phase 2C-3B2A AI allie-attack & baram-array checks passed; fake backend only.");
+}
+void aiRelayAndDefenseTest() {
+    struct Site {
+        DWORD address;
+        std::vector<BYTE> orig;
+        const char* label;
+    };
+    const std::vector<Site> sites = {
+        {0x4C39F0u, {0x9Cu, 0x32u, 0xFAu, 0xFFu},        "TroopFromBuilding"},
+        {0x4AA322u, {0xE8u, 0xE9u, 0x9Au, 0xFCu},        "AntiAttackAssistant"},
+        {0x4C3A8Du, {0xE8u, 0x8Eu, 0x2Cu, 0x04u, 0x00u}, "DispatchToPlayer"},
+        {0x4AA080u, {0xE8u, 0x6Bu, 0x75u, 0xFCu, 0xFFu}, "RelayFailedDispatch"},
+        {0x5185E1u, {0xE8u, 0x5Au, 0x6Eu, 0xF5u, 0xFFu}, "BeforeGo"},
+    };
+    resetBackend();
+    Runtime2026 runtime(api()); version(runtime);
+    for (const auto& s : sites)
+        for (size_t i=0; i<s.orig.size(); ++i)
+            memory[s.address + static_cast<DWORD>(i)] = s.orig[i];
+    auto setParams = [&](DWORD dispatchPlayer, DWORD relayDispatch) {
+        RuntimeTestAccess2026 access{runtime};
+        access.field<DWORD>(san9::injection2026::DispatchSoldierToPlayerEnabled) = dispatchPlayer;
+        access.field<DWORD>(san9::injection2026::EnableRelayDispatchEnabled) = relayDispatch;
+        access.field<DWORD>(san9::injection2026::FightSubIncomeCoef) = 0u;
+        access.field<DWORD>(san9::injection2026::NullCitySubMunicipalEnabled) = 0u;
+        access.field<DWORD>(san9::injection2026::NatureAttractCoef) = 0u;
+        access.field<DWORD>(san9::injection2026::NpcAllieAttackEnabled) = 0u;
+    };
+    // 1. Default / OFF state
+    setParams(0u, 0u);
+    initialModify(runtime);
+    const DWORD allocBase = RuntimeTestAccess2026{runtime}.field<DWORD>(san9::layout2026::AllocationBase);
+    const DWORD cityRelAddr = RuntimeTestAccess2026{runtime}.field<DWORD>(4828u);
+    check(cityRelAddr != 0u, "cityRelationAddr rebased non-zero");
+    check(load(0x4C39F0u, 4) == 0xFFF631BCu, "TroopFromBuilding unconditional fixed rule applied");
+    check(load(0x4AA322u, 4) == 0x01EB5858u, "AntiAttackAssistant unconditional fixed rule applied");
+    for (size_t idx = 2u; idx < sites.size(); ++idx)
+        for (size_t i=0; i<sites[idx].orig.size(); ++i)
+            check(memory[sites[idx].address + static_cast<DWORD>(i)] == sites[idx].orig[i],
+                  (std::string("Phase 2C-3B2B default OFF keeps vanilla bytes for ") + sites[idx].label).c_str());
+    // 2. Enable both
+    setParams(1u, 1u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    auto checkRel = [&](DWORD addr, DWORD caveOff, const char* lbl) {
+        const DWORD rel = (allocBase + caveOff) - (addr + 5u);
+        check(memory[addr] == 0xE8u && load(addr + 1u, 4) == rel, lbl);
+    };
+    checkRel(0x4C3A8Du, 0xAAA0u, "DispatchToPlayer hooked ON");
+    checkRel(0x4AA080u, 0xAB30u, "RelayFailedDispatch hooked ON");
+    checkRel(0x5185E1u, 0x9EC0u, "BeforeGo hooked when EnableRelayDispatchEnabled ON");
+    check(load(allocBase + 0xAAA0u + 0x25u, 4) == cityRelAddr &&
+          load(allocBase + 0xAB30u + 0x2Au, 4) == allocBase + 0xAC00u &&
+          load(allocBase + 0xAB30u + 0x33u, 4) == allocBase + 0xAC00u &&
+          load(allocBase + 0xAB30u + 0x3Fu, 4) == cityRelAddr &&
+          load(allocBase + 0xAB30u + 0x51u, 4) == allocBase + 0xAC00u &&
+          load(allocBase + 0xAB30u + 0x79u, 4) == allocBase + 0xAC00u, "Phase 2C-3B2B cave fixups");
+    // 3. Toggle both OFF
+    setParams(0u, 0u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    for (size_t idx = 2u; idx < sites.size(); ++idx)
+        for (size_t i=0; i<sites[idx].orig.size(); ++i)
+            check(memory[sites[idx].address + static_cast<DWORD>(i)] == sites[idx].orig[i],
+                  (std::string("Phase 2C-3B2B toggle OFF restores vanilla bytes for ") + sites[idx].label).c_str());
+    // 4. Re-enable and verify runtime.undo() restores all 5 sites
+    setParams(1u, 1u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    check(runtime.undo(), "Phase 2C-3B2B undo succeeds");
+    for (const auto& s : sites)
+        for (size_t i=0; i<s.orig.size(); ++i)
+            check(memory[s.address + static_cast<DWORD>(i)] == s.orig[i],
+                  (std::string("Phase 2C-3B2B undo restores vanilla bytes for ") + s.label).c_str());
+    std::puts("Focused Phase 2C-3B2B AI relay & defense checks passed; fake backend only.");
 }
 void computerWorkTimingTest() {
     constexpr DWORD reward=0x667490, attack=0x667460;
@@ -2367,7 +2792,7 @@ int main(int argc, char** argv) {
             {"--presentation-speed",presentationSpeedRuntimeTest},
             {"--config-files",configFilesTest},
             {"--journal",journalTest},{"--diagnostics",diagnosticsTest},{"--app-paths",appPathsTest},{"--core-boundary",coreBoundaryTest},{"--game-snapshots",gameSnapshotsTest},
-            {"--siege-selection",siegeSelectionTest},{"--soldier-cultivation",soldierCultivationTest},{"--war-fog-and-npc-merge",warFogAndNpcMergeTest},{"--war-fog-hooks",warFogHooksTest},{"--economy-draft-hooks",economyDraftHooksTest},{"--barbarian-and-draft",barbarianAndDraftTest},{"--fixed-rule-patches",fixedRulePatchesTest},{"--multi-select-hooks",multiSelectHooksTest},{"--bug-fix-hooks",bugFixHooksTest},{"--state-bounds",stateBoundsTest},{"--image-bounds",imageBoundsTest},
+            {"--siege-selection",siegeSelectionTest},{"--soldier-cultivation",soldierCultivationTest},{"--war-fog-and-npc-merge",warFogAndNpcMergeTest},{"--war-fog-hooks",warFogHooksTest},{"--economy-draft-hooks",economyDraftHooksTest},{"--ai-core-hooks",aiCoreHooksTest},{"--ai-strategy-params",aiStrategyParamsTest},{"--ai-military-params",aiMilitaryParamsTest},{"--ai-allie-baram",aiAllieAndBaramTest},{"--ai-relay-defense",aiRelayAndDefenseTest},{"--barbarian-and-draft",barbarianAndDraftTest},{"--fixed-rule-patches",fixedRulePatchesTest},{"--multi-select-hooks",multiSelectHooksTest},{"--bug-fix-hooks",bugFixHooksTest},{"--state-bounds",stateBoundsTest},{"--image-bounds",imageBoundsTest},
             {"--computer-work-timing",computerWorkTimingTest},
             {"--game-text",gameTextTest},{"--person-snapshot",personSnapshotTest},
             {"--lifecycle",lifecycleTest}
@@ -2418,7 +2843,7 @@ int main(int argc, char** argv) {
         if(configurationsRequested) {
             presentationSpeedRuntimeTest();
             configFilesTest(); controllerTest(configRoot);
-            coreBoundaryTest();gameSnapshotsTest();appPathsTest();stateBoundsTest();imageBoundsTest();gameTextTest();personSnapshotTest();siegeSelectionTest();soldierCultivationTest();warFogAndNpcMergeTest();warFogHooksTest();economyDraftHooksTest();barbarianAndDraftTest();fixedRulePatchesTest();multiSelectHooksTest();bugFixHooksTest();computerWorkTimingTest();
+            coreBoundaryTest();gameSnapshotsTest();appPathsTest();stateBoundsTest();imageBoundsTest();gameTextTest();personSnapshotTest();siegeSelectionTest();soldierCultivationTest();warFogAndNpcMergeTest();warFogHooksTest();economyDraftHooksTest();aiCoreHooksTest();aiStrategyParamsTest();aiMilitaryParamsTest();aiAllieAndBaramTest();aiRelayAndDefenseTest();barbarianAndDraftTest();fixedRulePatchesTest();multiSelectHooksTest();bugFixHooksTest();computerWorkTimingTest();
             for(const auto& entry:configurations) entry.run((configRoot/entry.file).string().c_str());
         }
     } catch(const std::exception& error) {

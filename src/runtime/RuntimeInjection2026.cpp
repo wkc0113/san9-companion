@@ -624,6 +624,379 @@ void Runtime2026::installGameplayPatches()
   }
   }
 
+  // Section 3: Deferred coupled rules + core fixed AI caves (Phase 2C-2).
+  {
+  // Phase 2C-2: Deferred Phase 1-2 Coupled Rules (4 of 7) + Core Fixed AI Caves (§1, §2, §3, §8, §9, §25).
+  // Allocated inside existing AllocPageNum = 11 at allocBase + 0xA000..0xA399.
+  if (const DWORD allocBase = field<DWORD>(san9::layout2026::AllocationBase); allocBase != 0)
+  {
+
+    const auto writeLe32 = [](BYTE *dst, DWORD value)
+    {
+      std::memcpy(dst, &value, sizeof(value));
+    };
+    const auto writeRelCall = [&](DWORD patchAddress, DWORD targetAddress)
+    {
+      const DWORD rel = targetAddress - (patchAddress + 5u);
+      const BYTE callPatch[5] = {
+        0xE8u,
+        static_cast<BYTE>(rel & 0xFFu),
+        static_cast<BYTE>((rel >> 8u) & 0xFFu),
+        static_cast<BYTE>((rel >> 16u) & 0xFFu),
+        static_cast<BYTE>((rel >> 24u) & 0xFFu)
+      };
+      writePatch((LPVOID)patchAddress, callPatch, sizeof(callPatch));
+    };
+    const auto writeRelJmp = [&](DWORD patchAddress, DWORD targetAddress)
+    {
+      const DWORD rel = targetAddress - (patchAddress + 5u);
+      const BYTE jmpPatch[5] = {
+        0xE9u,
+        static_cast<BYTE>(rel & 0xFFu),
+        static_cast<BYTE>((rel >> 8u) & 0xFFu),
+        static_cast<BYTE>((rel >> 16u) & 0xFFu),
+        static_cast<BYTE>((rel >> 24u) & 0xFFu)
+      };
+      writePatch((LPVOID)patchAddress, jmpPatch, sizeof(jmpPatch));
+    };
+    const auto writeRelJmpNop6 = [&](DWORD patchAddress, DWORD targetAddress)
+    {
+      const DWORD rel = targetAddress - (patchAddress + 5u);
+      const BYTE jmpPatch[6] = {
+        0xE9u,
+        static_cast<BYTE>(rel & 0xFFu),
+        static_cast<BYTE>((rel >> 8u) & 0xFFu),
+        static_cast<BYTE>((rel >> 16u) & 0xFFu),
+        static_cast<BYTE>((rel >> 24u) & 0xFFu),
+        0x90u
+      };
+      writePatch((LPVOID)patchAddress, jmpPatch, sizeof(jmpPatch));
+    };
+
+    // Cave addresses (allocBase + 0xA000..0xA399):
+    const DWORD yearTableInfoAddr       = allocBase + 0xA000u; // 23B
+    const DWORD monthTableInfoAddr      = allocBase + 0xA020u; // 34B
+    const DWORD getOfficerTypeAddr      = allocBase + 0xA050u; // 32B
+    const DWORD cmdOfficerParaAddr      = allocBase + 0xA080u; // 43B
+    const DWORD intOfficerParaAddr      = allocBase + 0xA0B0u; // 47B
+    const DWORD deleteMaxOfficerAddr    = allocBase + 0xA0F0u; // 78B
+    const DWORD personQuotaFlagAddr     = allocBase + 0xA140u; // 1B scratch (init 0x01)
+    const DWORD getPersonQuotaAddr      = allocBase + 0xA150u; // 104B
+    const DWORD filterPersonMoveAddr    = allocBase + 0xA1C0u; // 68B
+    const DWORD selectBuildingPredAddr  = allocBase + 0xA210u; // 24B
+    const DWORD selectSoldierSumAddr    = allocBase + 0xA230u; // 21B
+    const DWORD monarchCompatAddr       = allocBase + 0xA260u; // 55B
+    const DWORD giftDiplomacyAddr       = allocBase + 0xA2A0u; // 30B
+    const DWORD surrenderCompatAddr     = allocBase + 0xA2D0u; // 62B
+    const DWORD personalityAttackAddr   = allocBase + 0xA320u; // 53B (dynamic byte at +0x07)
+    const DWORD strategyGroupAddr       = allocBase + 0xA360u; // 58B
+
+    // 1. YearTableInvalidFlag + codeYearTableInfoPe2 + codeMonthTableInfoPe2
+    const BYTE yearTableInvalidFlag = static_cast<BYTE>(field<DWORD>(san9::injection2026::YearTableInvalidFlag) & 0xFFu);
+    writePatch((LPVOID)field<DWORD>(san9::injection2026::YearTableInvalidFlagAddr), &yearTableInvalidFlag, 1u);
+
+    static constexpr BYTE codeYearTableInfoPe2[23] = {
+      0x0Fu, 0xB7u, 0x44u, 0x02u, 0x0Cu,       // movzx eax, word ptr [edx+eax+0x0C]
+      0x85u, 0xC0u, 0x75u, 0x02u, 0x48u, 0xC3u,
+      0x05u, 0x23u, 0x01u, 0x00u, 0x00u,
+      0x85u, 0xC0u, 0x7Du, 0x02u, 0xF7u, 0xD8u, 0xC3u
+    };
+    writePatch((LPVOID)yearTableInfoAddr, codeYearTableInfoPe2, sizeof(codeYearTableInfoPe2));
+    writeRelCall(0x44DB75u, yearTableInfoAddr);
+
+    static constexpr BYTE codeMonthTableInfoPe2[34] = {
+      0x81u, 0xFFu, 0xE8u, 0x03u, 0x00u, 0x00u,
+      0x7Cu, 0x14u,
+      0x66u, 0x3Bu, 0x7Cu, 0x24u, 0x38u,       // cmp di, word ptr [esp+0x38] (PE2)
+      0x74u, 0x0Du,
+      0x80u, 0xFAu, 0x0Au,
+      0x7Du, 0x08u,
+      0xC7u, 0x44u, 0x24u, 0x08u, 0xBCu, 0x98u, 0x62u, 0x00u, // "%d%s" = 0x006298BC
+      0x68u, 0xB0u, 0x71u, 0x5Cu, 0x00u,       // push 0x005C71B0 (PE2 sprintf)
+      0xC3u
+    };
+    writePatch((LPVOID)monthTableInfoAddr, codeMonthTableInfoPe2, sizeof(codeMonthTableInfoPe2));
+    writeRelCall(0x4312EEu, monthTableInfoAddr);
+
+    // 2. CommandOfficerEndFlag & IntelligenceOfficerEndFlag + Officer Caves
+    const BYTE commandOfficerEndFlag = static_cast<BYTE>(field<DWORD>(san9::injection2026::CommandOfficerEndFlag) & 0xFFu);
+    const BYTE intelligenceOfficerEndFlag = static_cast<BYTE>(field<DWORD>(san9::injection2026::IntelligenceOfficerEndFlag) & 0xFFu);
+    writePatch((LPVOID)field<DWORD>(san9::injection2026::CommandOfficerEndFlagAddr), &commandOfficerEndFlag, 1u);
+    writePatch((LPVOID)field<DWORD>(san9::injection2026::IntelligenceOfficerEndFlagAddr), &intelligenceOfficerEndFlag, 1u);
+
+    static constexpr BYTE codeGetOfficerTypePe2[32] = {
+      0x0Fu, 0xB6u, 0x41u, 0x04u,
+      0x83u, 0xE8u, 0x04u,
+      0x85u, 0xC0u, 0x7Cu, 0x12u,
+      0xC1u, 0xE8u, 0x02u,
+      0x83u, 0xF8u, 0x10u, 0x7Du, 0x07u,
+      0xA8u, 0x01u, 0x74u, 0x03u,
+      0xB0u, 0x02u, 0xC3u,
+      0xB0u, 0x01u, 0xC3u,
+      0x33u, 0xC0u, 0xC3u
+    };
+    writePatch((LPVOID)getOfficerTypeAddr, codeGetOfficerTypePe2, sizeof(codeGetOfficerTypePe2));
+
+    BYTE codeCommandOfficerParaPe2[43] = {
+      0x8Bu, 0x44u, 0x24u, 0x04u,
+      0x56u, 0x8Bu, 0x30u, 0x8Bu, 0xCEu,
+      0xB8u, 0x00u, 0x00u, 0x00u, 0x00u,       // [+0x0A] mov eax, getOfficerTypeAddr
+      0xFFu, 0xD0u,
+      0x33u, 0xD2u, 0x3Cu, 0x01u, 0x74u, 0x01u, 0x42u,
+      0x89u, 0x56u, 0x08u, 0x33u, 0xC0u, 0x85u, 0xD2u, 0x75u, 0x09u,
+      0x0Fu, 0xB6u, 0x46u, 0x04u, 0x83u, 0xE8u, 0x4Du, 0xF7u, 0xD8u,
+      0x5Eu, 0xC3u
+    };
+    writeLe32(codeCommandOfficerParaPe2 + 0x0A, getOfficerTypeAddr);
+    writePatch((LPVOID)cmdOfficerParaAddr, codeCommandOfficerParaPe2, sizeof(codeCommandOfficerParaPe2));
+    writePatch((LPVOID)0x4BA0B7u, &cmdOfficerParaAddr, sizeof(cmdOfficerParaAddr));
+
+    BYTE codeIntelligenceOfficerParaPe2[47] = {
+      0x8Bu, 0x44u, 0x24u, 0x04u,
+      0x56u, 0x8Bu, 0x30u, 0x8Bu, 0xCEu,
+      0xB8u, 0x00u, 0x00u, 0x00u, 0x00u,       // [+0x0A] mov eax, getOfficerTypeAddr
+      0xFFu, 0xD0u,
+      0xBAu, 0x10u, 0x27u, 0x00u, 0x00u,
+      0x3Cu, 0x02u, 0x74u, 0x01u, 0x42u,
+      0x89u, 0x56u, 0x08u, 0x33u, 0xC0u, 0xF6u, 0xC2u, 0x01u, 0x75u, 0x09u,
+      0x0Fu, 0xB6u, 0x46u, 0x04u, 0x83u, 0xE8u, 0x4Du, 0xF7u, 0xD8u,
+      0x5Eu, 0xC3u
+    };
+    writeLe32(codeIntelligenceOfficerParaPe2 + 0x0A, getOfficerTypeAddr);
+    writePatch((LPVOID)intOfficerParaAddr, codeIntelligenceOfficerParaPe2, sizeof(codeIntelligenceOfficerParaPe2));
+    writePatch((LPVOID)0x4BA1FFu, &intOfficerParaAddr, sizeof(intOfficerParaAddr));
+
+    static constexpr BYTE codeDeleteMaxOfficerPe2[78] = {
+      0x51u,                                   // push ecx
+      0x8Bu, 0x4Cu, 0x24u, 0x1Cu,              // mov ecx, dword ptr [esp+0x1C] (this)
+      0x83u, 0xC1u, 0x64u,                     // add ecx, 0x64 (&m_officerList)
+      0x8Bu, 0x41u, 0x04u,                     // mov eax, dword ptr [ecx+4] (head)
+      0x85u, 0xC0u, 0x74u, 0x38u,              // test eax, eax; je done_pop
+      0x8Bu, 0x10u,                            // mov edx, dword ptr [eax] (next)
+      0x89u, 0x51u, 0x04u,                     // mov dword ptr [ecx+4], edx
+      0x85u, 0xD2u, 0x74u, 0x09u,              // test edx, edx; je empty_tail
+      0xC7u, 0x42u, 0x04u, 0x00u, 0x00u, 0x00u, 0x00u, // mov dword ptr [edx+4], 0
+      0xEBu, 0x03u,                            // jmp free_node
+      // empty_tail (+0x21):
+      0x89u, 0x51u, 0x08u,                     // mov dword ptr [ecx+8], edx (0)
+      // free_node (+0x24):
+      0x8Bu, 0x51u, 0x10u,                     // mov edx, dword ptr [ecx+0x10]
+      0x89u, 0x10u,                            // mov dword ptr [eax], edx
+      0x89u, 0x41u, 0x10u,                     // mov dword ptr [ecx+0x10], eax
+      0xFFu, 0x49u, 0x0Cu,                     // dec dword ptr [ecx+0x0C]
+      0x75u, 0x16u,                            // jne done_pop
+      0x33u, 0xD2u,                            // xor edx, edx
+      0x89u, 0x51u, 0x10u,                     // mov dword ptr [ecx+0x10], edx
+      0x8Bu, 0x41u, 0x14u,                     // mov eax, dword ptr [ecx+0x14]
+      0x89u, 0x51u, 0x14u,                     // mov dword ptr [ecx+0x14], edx
+      0x51u, 0x8Bu, 0xC8u,                     // push ecx; mov ecx, eax
+      0xB8u, 0x80u, 0x7Fu, 0x5Cu, 0x00u,       // mov eax, 0x005C7F80 (PE2 CPlex::FreeDataChain)
+      0xFFu, 0xD0u, 0x59u,                     // call eax; pop ecx
+      // done_pop (+0x47):
+      0x59u,                                   // pop ecx
+      0x68u, 0xE0u, 0x3Du, 0x47u, 0x00u,       // push 0x00473DE0 (PE2 CPersonList::AddTail)
+      0xC3u
+    };
+    writePatch((LPVOID)deleteMaxOfficerAddr, codeDeleteMaxOfficerPe2, sizeof(codeDeleteMaxOfficerPe2));
+    writeRelCall(0x4BA084u, deleteMaxOfficerAddr);
+
+    // 3. NotGetPersonQuota (5B NOP at 0x4C57FD) + 2026 PersonQuota + §3 Obstacle Exclusion
+    static constexpr BYTE kNop5[5] = { 0x90u, 0x90u, 0x90u, 0x90u, 0x90u };
+    writePatch((LPVOID)0x4C57FDu, kNop5, sizeof(kNop5));
+
+    const BYTE personQuotaInit = 0x01u;
+    writePatch((LPVOID)personQuotaFlagAddr, &personQuotaInit, 1u);
+
+    BYTE codeGetPersonQuotaPe2[104] = {
+      0xC6u, 0x05u, 0x00u, 0x00u, 0x00u, 0x00u, 0x01u, // [+0x02] mov byte ptr [personQuotaFlagAddr], 1
+      0xB8u, 0xF0u, 0x7Fu, 0x45u, 0x00u,       // mov eax, 0x00457FF0 (PE2 GetElapsedDays)
+      0xFFu, 0xD0u,
+      0x3Du, 0x68u, 0x01u, 0x00u, 0x00u, 0x7Cu, 0x41u,
+      0xB8u, 0x70u, 0x80u, 0x45u, 0x00u,       // mov eax, 0x00458070 (PE2 GetDayOfYear)
+      0xFFu, 0xD0u,
+      0x3Du, 0x68u, 0x01u, 0x00u, 0x00u, 0x74u, 0x07u,
+      0x3Du, 0xB4u, 0x00u, 0x00u, 0x00u, 0x75u, 0x2Cu,
+      0x8Bu, 0x56u, 0x38u,
+      0x8Bu, 0x8Au, 0xB8u, 0x00u, 0x00u, 0x00u,
+      0xB8u, 0xA0u, 0x0Cu, 0x44u, 0x00u,       // mov eax, 0x00440CA0 (PE2 Force::GetLegionCount)
+      0xFFu, 0xD0u,
+      0x83u, 0xF8u, 0x02u, 0x7Cu, 0x17u,
+      0x8Bu, 0x56u, 0x38u,
+      0x3Bu, 0x92u, 0xB8u, 0x00u, 0x00u, 0x00u, 0x74u, 0x05u,
+      0x33u, 0xC0u, 0xC2u, 0x08u, 0x00u,
+      0xC6u, 0x05u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, // [+0x51] mov byte ptr [personQuotaFlagAddr], 0
+      0x8Du, 0x4Eu, 0x08u,
+      0xB8u, 0xE0u, 0x54u, 0x4Cu, 0x00u,       // mov eax, 0x004C54E0 (PE2 CPersonQuota::Update)
+      0xFFu, 0xD0u,
+      0x8Bu, 0xCEu,
+      0x68u, 0xF0u, 0x07u, 0x4Bu, 0x00u,       // push 0x004B07F0 (PE2 PersonMove::CollectCandidates)
+      0xC3u
+    };
+    writeLe32(codeGetPersonQuotaPe2 + 0x02, personQuotaFlagAddr);
+    writeLe32(codeGetPersonQuotaPe2 + 0x51, personQuotaFlagAddr);
+    writePatch((LPVOID)getPersonQuotaAddr, codeGetPersonQuotaPe2, sizeof(codeGetPersonQuotaPe2));
+    writeRelCall(0x4B09EAu, getPersonQuotaAddr);
+
+    BYTE codeFilterPersonMovePe2[68] = {
+      0x56u, 0x57u,
+      0x8Bu, 0x7Cu, 0x24u, 0x0Cu,              // mov edi, [esp+0x0C]
+      0x8Du, 0x47u, 0xF8u,                     // lea eax, [edi-8]
+      0xBAu, 0xC0u, 0x52u, 0x46u, 0x00u,       // mov edx, 0x004652C0 (PE2 GetEnabledPerson)
+      0xFFu, 0xD2u,
+      0x85u, 0xC0u, 0x74u, 0x2Du,              // test eax, eax; jz fail
+      0x8Bu, 0xF0u,                            // mov esi, eax
+      0x83u, 0xBEu, 0x84u, 0x00u, 0x00u, 0x00u, 0x03u, // cmp dword ptr [esi+0x84], 3
+      0x76u, 0x04u,                            // jbe active_ok
+      0x33u, 0xC0u, 0xEBu, 0x1Eu,              // xor eax, eax; jmp fail
+      // active_ok (+0x23):
+      0x0Fu, 0xB6u, 0x05u, 0x00u, 0x00u, 0x00u, 0x00u, // [+0x26] movzx eax, byte ptr [personQuotaFlagAddr]
+      0xF7u, 0xD8u, 0x1Bu, 0xC0u, 0x83u, 0xE0u, 0x04u,
+      0x8Bu, 0xCEu, 0x8Bu, 0x16u,
+      0xFFu, 0x54u, 0x10u, 0x30u,              // call dword ptr [eax+edx+0x30]
+      0x2Bu, 0x47u, 0x0Cu,
+      0xF7u, 0xD8u, 0x1Bu, 0xC0u, 0x40u,
+      // fail (+0x41):
+      0x5Fu, 0x5Eu, 0xC3u
+    };
+    writeLe32(codeFilterPersonMovePe2 + 0x26, personQuotaFlagAddr);
+    writePatch((LPVOID)filterPersonMoveAddr, codeFilterPersonMovePe2, sizeof(codeFilterPersonMovePe2));
+    writePatch((LPVOID)0x4B060Cu, &filterPersonMoveAddr, sizeof(filterPersonMoveAddr));
+
+    BYTE codeSelectBuildingPredPe2[24] = {
+      0x5Au,                                   // pop edx
+      0x80u, 0x3Du, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, // [+0x03] cmp byte ptr [personQuotaFlagAddr], 0
+      0x74u, 0x07u,                            // je force_mode
+      0x68u, 0x00u, 0x1Au, 0x47u, 0x00u,       // push 0x00471A00 (PE2 legion building pred, excludes obstacles)
+      0xFFu, 0xE2u,                            // jmp edx
+      // force_mode:
+      0x68u, 0x40u, 0x19u, 0x47u, 0x00u,       // push 0x00471940 (PE2 force building pred, excludes obstacles)
+      0xFFu, 0xE2u                             // jmp edx
+    };
+    writeLe32(codeSelectBuildingPredPe2 + 0x03, personQuotaFlagAddr);
+    writePatch((LPVOID)selectBuildingPredAddr, codeSelectBuildingPredPe2, sizeof(codeSelectBuildingPredPe2));
+    writeRelCall(0x4B062Cu, selectBuildingPredAddr);
+    writeRelCall(0x4B0881u, selectBuildingPredAddr);
+
+    BYTE codeSelectSoldierSumPe2[21] = {
+      0x80u, 0x3Du, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, // [+0x02] cmp byte ptr [personQuotaFlagAddr], 0
+      0x74u, 0x06u,                            // je force_sum
+      0x68u, 0xB0u, 0x0Au, 0x44u, 0x00u,       // push 0x00440AB0 (PE2 Legion::GetUnitSoldierSum)
+      0xC3u,
+      // force_sum:
+      0x68u, 0x00u, 0x0Au, 0x44u, 0x00u,       // push 0x00440A00 (PE2 Force::GetUnitSoldierSum)
+      0xC3u
+    };
+    writeLe32(codeSelectSoldierSumPe2 + 0x02, personQuotaFlagAddr);
+    writePatch((LPVOID)selectSoldierSumAddr, codeSelectSoldierSumPe2, sizeof(codeSelectSoldierSumPe2));
+    writeRelCall(0x4B064Au, selectSoldierSumAddr);
+
+    // 4. Pure inline Core AI fixes (§1, §2, §8)
+    static constexpr BYTE kCounselorIntPriorityPe2[10] = {
+      0x0Fu, 0xB6u, 0xC0u, 0xC1u, 0xE6u, 0x08u, 0x09u, 0xF0u, 0x5Eu, 0xC3u
+    };
+    writePatch((LPVOID)0x4B7200u, kCounselorIntPriorityPe2, sizeof(kCounselorIntPriorityPe2));
+
+    static constexpr BYTE kMeleeShipReplacedPortPe2[2] = { 0x8Bu, 0xC3u };
+    writePatch((LPVOID)0x46760Cu, kMeleeShipReplacedPortPe2, sizeof(kMeleeShipReplacedPortPe2));
+
+    static constexpr BYTE kDiplomacyRankPreservePe2[2] = { 0xEBu, 0x08u };
+    writePatch((LPVOID)0x4C5DA2u, kDiplomacyRankPreservePe2, sizeof(kDiplomacyRankPreservePe2));
+
+    // 5. §9 Monarch Compatibility Penalty on Gift & Surrender
+    static constexpr BYTE codeMonarchCompatPenaltyPe2[55] = {
+      0x8Bu, 0x92u, 0xBCu, 0x00u, 0x00u, 0x00u,
+      0x8Bu, 0x89u, 0xBCu, 0x00u, 0x00u, 0x00u,
+      0x8Bu, 0x52u, 0x6Cu,
+      0x8Bu, 0x49u, 0x6Cu,
+      0x2Bu, 0xCAu, 0x79u, 0x02u, 0xF7u, 0xD9u,
+      0xB8u, 0x4Bu, 0x00u, 0x00u, 0x00u,
+      0x3Bu, 0xC8u, 0x7Eu, 0x05u, 0xF7u, 0xD9u, 0x8Du, 0x0Cu, 0x41u,
+      0xB8u, 0x67u, 0x66u, 0x66u, 0x66u,
+      0xF7u, 0xE9u, 0xD1u, 0xFAu, 0x8Bu, 0xC2u, 0xC1u, 0xE8u, 0x1Fu, 0x03u, 0xC2u, 0xC3u
+    };
+    writePatch((LPVOID)monarchCompatAddr, codeMonarchCompatPenaltyPe2, sizeof(codeMonarchCompatPenaltyPe2));
+
+    BYTE codeGiftDiplomacyPe2[30] = {
+      0x8Bu, 0xE9u,
+      0x8Bu, 0x5Cu, 0x24u, 0x04u,
+      0x8Bu, 0xD3u,
+      0xE8u, 0x00u, 0x00u, 0x00u, 0x00u,       // [+0x09] call monarchCompatAddr (rel32)
+      0x8Bu, 0xF8u, 0x53u, 0x8Bu, 0xCDu,
+      0xB8u, 0x00u, 0x30u, 0x44u, 0x00u,       // mov eax, 0x00443000 (PE2 Force::GetDiplomacy)
+      0xFFu, 0xD0u, 0x2Bu, 0xC7u,
+      0xC2u, 0x04u, 0x00u
+    };
+    writeLe32(codeGiftDiplomacyPe2 + 0x09, monarchCompatAddr - (giftDiplomacyAddr + 0x0Du));
+    writePatch((LPVOID)giftDiplomacyAddr, codeGiftDiplomacyPe2, sizeof(codeGiftDiplomacyPe2));
+    writeRelCall(0x49F6B6u, giftDiplomacyAddr);
+
+    const BYTE giftMinMinus15 = 0xF1u;
+    writePatch((LPVOID)0x49F72Bu, &giftMinMinus15, 1u);
+
+    BYTE codeSurrenderCompatPe2[62] = {
+      0x8Bu, 0xD6u,                            // mov edx, esi
+      0x8Bu, 0xCFu,                            // mov ecx, edi
+      0xE8u, 0x00u, 0x00u, 0x00u, 0x00u,       // [+0x05] call monarchCompatAddr (rel32)
+      0x8Bu, 0xF8u,                            // mov edi, eax
+      0xB8u, 0x20u, 0x4Eu, 0x00u, 0x00u,       // mov eax, 20000
+      0x3Bu, 0xE8u, 0x7Du, 0x02u, 0x8Bu, 0xE8u,// cmp ebp, eax; jge +2; mov ebp, eax
+      0x8Bu, 0xC3u, 0x33u, 0xD2u, 0xF7u, 0xFDu,// mov eax, ebx; xor edx, edx; idiv ebp
+      0x83u, 0xF8u, 0x03u, 0x7Cu, 0x17u,       // cmp eax, 3; jl fail_surrender
+      0x2Bu, 0xC7u,                            // sub eax, edi
+      0x8Bu, 0x3Du, 0x30u, 0xF3u, 0x60u, 0x00u,// mov edi, dword ptr [0x0060F330]
+      0x83u, 0xECu, 0x08u,                     // sub esp, 8
+      0x8Bu, 0x54u, 0x24u, 0x1Cu,              // mov edx, dword ptr [esp+0x1C]
+      0x8Bu, 0xD8u,                            // mov ebx, eax
+      0x68u, 0x14u, 0x79u, 0x49u, 0x00u,       // push 0x00497914
+      0xC3u,
+      // fail_surrender (+0x38):
+      0x68u, 0xD9u, 0x78u, 0x49u, 0x00u,       // push 0x004978D9
+      0xC3u
+    };
+    writeLe32(codeSurrenderCompatPe2 + 0x05, monarchCompatAddr - (surrenderCompatAddr + 0x09u));
+    writePatch((LPVOID)surrenderCompatAddr, codeSurrenderCompatPe2, sizeof(codeSurrenderCompatPe2));
+    writeRelJmpNop6(0x4978BCu, surrenderCompatAddr);
+
+    // 6. §25 Personality Attack Strength + <4 AI Force Strategic Grouping
+    static constexpr BYTE codePersonalityAttackPe2[53] = {
+      0x50u, 0xF7u, 0xD8u, 0x1Bu, 0xC0u,
+      0x83u, 0xE0u, 0x19u,                     // [+0x07] and eax, 0x19 (dynamic: 25 or 10)
+      0x83u, 0xC0u, 0x73u,
+      0x8Bu, 0x4Bu, 0x38u,                     // mov ecx, dword ptr [ebx+0x38] (PE2 planner = ebx)
+      0x8Bu, 0x89u, 0xBCu, 0x00u, 0x00u, 0x00u,
+      0x8Bu, 0x51u, 0x78u,
+      0x6Bu, 0xD2u, 0x0Au, 0x03u, 0xC2u, 0x0Fu, 0xAFu, 0xF0u,
+      0x58u, 0x85u, 0xC0u,
+      0xB8u, 0x1Fu, 0x85u, 0xEBu, 0x51u,
+      0x74u, 0x06u,
+      0x68u, 0xE3u, 0xD0u, 0x4Bu, 0x00u,       // push 0x004BD0E3 (PE2 strategic group)
+      0xC3u,
+      0x68u, 0x2Eu, 0xD1u, 0x4Bu, 0x00u,       // push 0x004BD12E (PE2 normal group)
+      0xC3u
+    };
+    writePatch((LPVOID)personalityAttackAddr, codePersonalityAttackPe2, sizeof(codePersonalityAttackPe2));
+    writeRelJmp(0x4BD11Cu, personalityAttackAddr);
+
+    BYTE codeStrategyGroupPe2[58] = {
+      0xB0u, 0x19u,
+      0x83u, 0xF9u, 0x04u, 0x7Du, 0x2Du,
+      0x8Bu, 0x4Cu, 0x24u, 0x24u,              // mov ecx, [esp+0x24] (PE2 barbarian list head)
+      0x85u, 0xC9u, 0x74u, 0x0Bu,
+      0x8Bu, 0x41u, 0x08u, 0x80u, 0x48u, 0x0Cu, 0x80u,
+      0x8Bu, 0x09u, 0xEBu, 0xF1u,
+      0x8Bu, 0x8Cu, 0x24u, 0xA8u, 0x00u, 0x00u, 0x00u, // mov ecx, [esp+0xA8] (PE2 NPC main list head)
+      0x85u, 0xC9u, 0x74u, 0x0Bu,
+      0x8Bu, 0x41u, 0x08u, 0x80u, 0x48u, 0x0Cu, 0x80u,
+      0x8Bu, 0x09u, 0xEBu, 0xF1u,
+      0xB0u, 0x0Au, 0x3Cu, 0x60u,
+      0xA2u, 0x00u, 0x00u, 0x00u, 0x00u,       // [+0x35] mov [personalityAttackAddr + 0x07], al
+      0xC3u
+    };
+    writeLe32(codeStrategyGroupPe2 + 0x35, personalityAttackAddr + 0x07u);
+    writePatch((LPVOID)strategyGroupAddr, codeStrategyGroupPe2, sizeof(codeStrategyGroupPe2));
+    writeRelCall(0x4C5E00u, strategyGroupAddr);
+  }
+  }
 }
 
 void Runtime2026::applyParameterPatches()
@@ -1651,10 +2024,16 @@ void Runtime2026::applyParameterPatches()
     writeLe32(codeFightSubIncomePe2 + 0x34, econDataAddr + 0x0Du);
     writePatch((LPVOID)fightSubIncomeAddr, codeFightSubIncomePe2, sizeof(codeFightSubIncomePe2));
 
-    // 10. codeBeforeGoEconPe2 (146B): PE2 0x5185E1 (`call 0x46F440`).
+    // 10. codeBeforeGoEconPe2 (160B): PE2 0x5185E1 (`call 0x46F440`).
     //     Zeroes cityFightCount[50], optionally runs null_city_sub_municipal over PE2 CityArray 0x0125DB98..0x01263C78
-    //     calling verified 0-arg PE2 Building::GetCityPersonCount 0x00438D30 (zero heap interaction), then tail-jumps to 0x0046F440.
-    BYTE codeBeforeGoEconPe2[146] = {
+    //     calling verified 0-arg PE2 Building::GetCityPersonCount 0x00438D30 (zero heap interaction),
+    //     calls codeNatureAttractPe2 (+0xA6B0) & codeUpdateAttackedCoefPe2 (+0xA850), then tail-jumps to 0x0046F440.
+    const BYTE natureAttractCoef = static_cast<BYTE>(field<DWORD>(san9::injection2026::NatureAttractCoef) & 0xFFu);
+    const bool npcAllieAttack = field<DWORD>(san9::injection2026::NpcAllieAttackEnabled) != 0;
+    const bool enableRelayDispatch = field<DWORD>(san9::injection2026::EnableRelayDispatchEnabled) != 0;
+    const DWORD natureAttractAddr = allocBase + 0xA6B0u;
+    const DWORD updateAttackedCoefAddr = allocBase + 0xA850u;
+    BYTE codeBeforeGoEconPe2[160] = {
       0x51u, 0x57u,
       0x33u, 0xC0u,
       0xBFu, 0x00u, 0x00u, 0x00u, 0x00u,    // [+0x05] mov edi, cityFightCountAddr
@@ -1679,12 +2058,18 @@ void Runtime2026::applyParameterPatches()
       0x81u, 0xF9u, 0x78u, 0x3Cu, 0x26u, 0x01u, // cmp ecx, 0x01263C78 (CityArray + 50 * 0x1F0)
       0x7Cu, 0x97u,                             // jl loop_city
       // end_sub_municipal (+0x8A):
+      0xB8u, 0x00u, 0x00u, 0x00u, 0x00u,    // [+0x8B] mov eax, natureAttractAddr
+      0xFFu, 0xD0u,                         // call eax
+      0xB8u, 0x00u, 0x00u, 0x00u, 0x00u,    // [+0x92] mov eax, updateAttackedCoefAddr
+      0xFFu, 0xD0u,                         // call eax
       0x5Fu, 0x59u,                         // pop edi; pop ecx
       0x68u, 0x40u, 0xF4u, 0x46u, 0x00u,    // push 0x0046F440 (PE2 BeforeGoOrig)
       0xC3u
     };
     writeLe32(codeBeforeGoEconPe2 + 0x05, cityFightCountAddr);
     writeLe32(codeBeforeGoEconPe2 + 0x10, econDataAddr + 0x0Eu);
+    writeLe32(codeBeforeGoEconPe2 + 0x8B, natureAttractAddr);
+    writeLe32(codeBeforeGoEconPe2 + 0x92, updateAttackedCoefAddr);
     writePatch((LPVOID)beforeGoEconAddr, codeBeforeGoEconPe2, sizeof(codeBeforeGoEconPe2));
 
     // 3. Install PE2 hook sites (13 call hooks + 0x44FD2F above = 14 sites total).
@@ -1700,7 +2085,7 @@ void Runtime2026::applyParameterPatches()
       writePatch((LPVOID)0x45BDACu, kOrigRobFood, sizeof(kOrigRobFood));
     }
 
-    if (nullCitySubEnabled || fightSubCoef != 0) {
+    if (nullCitySubEnabled || fightSubCoef != 0 || natureAttractCoef != 0 || npcAllieAttack || enableRelayDispatch) {
       writeRelCall(0x5185E1u, beforeGoEconAddr);
     } else {
       static constexpr BYTE kOrigBeforeGo[5] = { 0xE8u, 0x5Au, 0x6Eu, 0xF5u, 0xFFu };
@@ -1768,6 +2153,670 @@ void Runtime2026::applyParameterPatches()
   writePatch(*(LPVOID *)(state + 7400), &patchValue, 1u);
   writePatch(*(LPVOID *)(state + 7404), &patchValue, 1u);
   writePatch(*(LPVOID *)(state + 7408), &patchValue, 1u);
+
+  // 22. AI Strategy, Ploy, Counselor & Year Parameters (Phase 2C-3A, allocBase + 0xA3A0..0xA499).
+  {
+    const bool disableBurn = field<DWORD>(san9::injection2026::DisableBurnEnabled) != 0;
+    const BYTE disableBurnByte = disableBurn ? 0x33u : 0x85u;
+    writePatch((LPVOID)field<DWORD>(6924u), &disableBurnByte, 1u);
+
+    const bool disableAlienate = field<DWORD>(san9::injection2026::DisableAlienateEnabled) != 0;
+    static constexpr BYTE kDisableAlienateOn[3]  = { 0x33u, 0xC0u, 0xC3u };
+    static constexpr BYTE kDisableAlienateOff[3] = { 0x8Bu, 0x44u, 0x24u };
+    writePatch((LPVOID)0x4B83E0u, disableAlienate ? kDisableAlienateOn : kDisableAlienateOff, 3u);
+
+    const bool friendToAlienate = field<DWORD>(san9::injection2026::FriendToAlienateEnabled) != 0;
+    const BYTE inviteAddLoyaty = static_cast<BYTE>(field<DWORD>(friendToAlienate ? 7056u : 7060u) & 0xFFu);
+    writePatch((LPVOID)field<DWORD>(7052u), &inviteAddLoyaty, 1u);
+
+    if (const DWORD allocBase = field<DWORD>(san9::layout2026::AllocationBase); allocBase != 0)
+    {
+      const auto writeLe32 = [](BYTE *dst, DWORD value)
+      {
+        std::memcpy(dst, &value, sizeof(value));
+      };
+      const auto writeRelCall = [&](DWORD patchAddress, DWORD targetAddress)
+      {
+        const DWORD rel = targetAddress - (patchAddress + 5u);
+        const BYTE callPatch[5] = {
+          0xE8u,
+          static_cast<BYTE>(rel & 0xFFu),
+          static_cast<BYTE>((rel >> 8u) & 0xFFu),
+          static_cast<BYTE>((rel >> 16u) & 0xFFu),
+          static_cast<BYTE>((rel >> 24u) & 0xFFu)
+        };
+        writePatch((LPVOID)patchAddress, callPatch, sizeof(callPatch));
+      };
+      const auto writeRelJmp = [&](DWORD patchAddress, DWORD targetAddress)
+      {
+        const DWORD rel = targetAddress - (patchAddress + 5u);
+        const BYTE jmpPatch[5] = {
+          0xE9u,
+          static_cast<BYTE>(rel & 0xFFu),
+          static_cast<BYTE>((rel >> 8u) & 0xFFu),
+          static_cast<BYTE>((rel >> 16u) & 0xFFu),
+          static_cast<BYTE>((rel >> 24u) & 0xFFu)
+        };
+        writePatch((LPVOID)patchAddress, jmpPatch, sizeof(jmpPatch));
+      };
+
+      const DWORD notSureCaptiveAddr     = allocBase + 0xA3A0u; // 19B
+      const DWORD subCounsellorJudgeAddr = allocBase + 0xA3C0u; // 78B
+      const DWORD displayYearAddr        = allocBase + 0xA410u; // 34B
+      const DWORD phaseErrorAlienateAddr = allocBase + 0xA440u; // 56B
+      const DWORD phaseErrorInviteAddr   = allocBase + 0xA490u; // 10B
+
+      // 22a. NotSureCaptiveEnabled (PE2 0x46A804)
+      static constexpr BYTE codeNotSureCaptivePe2[19] = {
+        0x85u, 0xF6u,                         // test esi, esi
+        0x74u, 0x06u,                         // je call_orig
+        0xF6u, 0x46u, 0x34u, 0x01u,           // test byte ptr [esi+0x34], 1 (player force)
+        0x75u, 0x06u,                         // jne ret_1
+        // call_orig (+0x0A):
+        0x68u, 0x60u, 0x57u, 0x40u, 0x00u,    // push 0x00405760 (PE2 IsValidObj)
+        0xC3u,                                // ret
+        // ret_1 (+0x10):
+        0xB0u, 0x01u,                         // mov al, 1
+        0xC3u                                 // ret
+      };
+      writePatch((LPVOID)notSureCaptiveAddr, codeNotSureCaptivePe2, sizeof(codeNotSureCaptivePe2));
+      if (field<DWORD>(san9::injection2026::NotSureCaptiveEnabled) != 0) {
+        writeRelCall(0x46A804u, notSureCaptiveAddr);
+      } else {
+        static constexpr BYTE kOrigNotSureCaptive[5] = { 0xE8u, 0x57u, 0xAFu, 0xF9u, 0xFFu };
+        writePatch((LPVOID)0x46A804u, kOrigNotSureCaptive, sizeof(kOrigNotSureCaptive));
+      }
+
+      // 22b. SubCounsellorJudgeEnabled (PE2 0x511CC0) via native polymorphic CPersonData::GetForce (0x004505B0)
+      const bool subCounsellorJudge = field<DWORD>(san9::injection2026::SubCounsellorJudgeEnabled) != 0;
+      const BYTE npcBonus = subCounsellorJudge ? 9u : 5u;
+      const BYTE judgeDivisor = subCounsellorJudge ? 3u : 1u;
+      const BYTE codeSubCounsellorJudgePe2[78] = {
+        0x56u,                                      // push esi
+        0x8Bu, 0x74u, 0x24u, 0x08u,                 // mov esi, [esp+8] (Person*)
+        0x85u, 0xF6u, 0x74u, 0x41u,                 // test esi, esi; je ret_zero
+        0x8Bu, 0xCEu,                               // mov ecx, esi
+        0xB8u, 0xB0u, 0x05u, 0x45u, 0x00u,          // mov eax, 0x004505B0 (PE2 CPersonData::GetForce)
+        0xFFu, 0xD0u,                               // call eax
+        0x8Bu, 0xC8u,                               // mov ecx, eax
+        0x0Fu, 0xB6u, 0x46u, 0x58u,                 // movzx eax, byte ptr [esi+0x58] (intelligence)
+        0x85u, 0xC9u, 0x74u, 0x08u,                 // test ecx, ecx; je check_range
+        0xF6u, 0x41u, 0x34u, 0x01u, 0x75u, 0x02u,   // test byte ptr [ecx+0x34], 1; jne check_range
+        0x04u, npcBonus,                            // [+0x23] add al, npcBonus (9 ON / 5 OFF)
+        // check_range (+0x24):
+        0x3Cu, 0x5Au, 0x7Eu, 0x06u,                 // cmp al, 0x5A; jle basic
+        0x3Cu, 0x5Fu, 0x7Fu, 0x10u,                 // cmp al, 0x5F; jg high_int
+        0x5Eu, 0xC3u,                               // pop esi; ret
+        // basic (+0x2E):
+        0x3Cu, 0x50u, 0x7Fu, 0x04u,                 // cmp al, 0x50; jg adv
+        0x2Cu, 0x0Au, 0x5Eu, 0xC3u,                 // sub al, 0x0A; pop esi; ret
+        // adv (+0x36):
+        0xD0u, 0xE0u, 0x2Cu, 0x5Au, 0x5Eu, 0xC3u,   // shl al, 1; sub al, 0x5A; pop esi; ret
+        // high_int (+0x3C):
+        0x2Cu, 0x5Fu,                               // sub al, 0x5F
+        0xB9u, judgeDivisor, 0x00u, 0x00u, 0x00u,   // [+0x3F] mov ecx, divisor (3 ON / 1 OFF)
+        0x99u, 0xF7u, 0xF1u,                        // cdq; div ecx
+        0x04u, 0x5Fu, 0x5Eu, 0xC3u,                 // add al, 0x5F; pop esi; ret
+        // ret_zero (+0x4A):
+        0x33u, 0xC0u, 0x5Eu, 0xC3u                  // xor eax, eax; pop esi; ret
+      };
+      writePatch((LPVOID)subCounsellorJudgeAddr, codeSubCounsellorJudgePe2, sizeof(codeSubCounsellorJudgePe2));
+      writeRelJmp(0x511CC0u, subCounsellorJudgeAddr);
+
+      // 22c. YearDifference (updates codeYearTableInfoPe2 + 0x0C and hooks PE2 0x53186D when != 0)
+      const DWORD yearDiff = field<DWORD>(san9::injection2026::YearDifference);
+      writePatch((LPVOID)(allocBase + 0xA00Cu), &yearDiff, sizeof(yearDiff));
+      BYTE codeDisplayYearPe2[34] = {
+        0x81u, 0xC1u, 0x00u, 0x00u, 0x00u, 0x00u, // [+0x02] add ecx, yearDiff
+        0x85u, 0xC9u,                             // test ecx, ecx
+        0x7Cu, 0x0Au,                             // jl display_negative_year
+        // update_year (+0x0A):
+        0x89u, 0x4Cu, 0x24u, 0x0Cu,               // mov [esp+0x0C], ecx
+        0x68u, 0xEEu, 0x2Au, 0x5Eu, 0x00u,        // push 0x005E2AEE (PE2 sprintf)
+        0xC3u,                                    // ret
+        // display_negative_year (+0x14):
+        0x66u, 0xC7u, 0x02u, 0xABu, 0x65u,        // mov word ptr [edx], 0x65AB
+        0x83u, 0x44u, 0x24u, 0x04u, 0x02u,        // add dword ptr [esp+4], 2
+        0xF7u, 0xD9u,                             // neg ecx
+        0xEBu, 0xE8u                              // jmp update_year
+      };
+      writeLe32(codeDisplayYearPe2 + 0x02, yearDiff);
+      writePatch((LPVOID)displayYearAddr, codeDisplayYearPe2, sizeof(codeDisplayYearPe2));
+      if (yearDiff != 0) {
+        writeRelCall(0x53186Du, displayYearAddr);
+      } else {
+        static constexpr BYTE kOrigDisplayYear[5] = { 0xE8u, 0x7Cu, 0x12u, 0x0Bu, 0x00u };
+        writePatch((LPVOID)0x53186Du, kOrigDisplayYear, sizeof(kOrigDisplayYear));
+      }
+
+      // 22d. FriendToAlienateEnabled — PhaseErrorAlienate (PE2 0x499AC0) & PhaseErrorInvite (PE2 0x49BA6B)
+      static constexpr BYTE codePhaseErrorAlienatePe2[56] = {
+        0x8Bu, 0xF0u,
+        0x85u, 0xC0u, 0x7Eu, 0x2Au,
+        0x8Bu, 0x4Cu, 0x24u, 0x10u,
+        0x51u, 0x8Bu, 0x01u, 0xFFu, 0x50u, 0x30u, 0x59u,
+        0x85u, 0xC0u, 0x74u, 0x1Bu,               // test eax, eax; je save_alienate_prop
+        0xFFu, 0xB0u, 0xBCu, 0x00u, 0x00u, 0x00u,
+        0xB8u, 0x70u, 0xF6u, 0x44u, 0x00u,        // mov eax, 0x0044F670 (PE2 Person::GetXiangXingDiff)
+        0xFFu, 0xD0u,
+        0x3Cu, 0x0Au, 0x7Du, 0x0Au,
+        0x83u, 0xE8u, 0x0Au, 0xF7u, 0xD8u, 0x6Bu, 0xC0u, 0x04u, 0x2Bu, 0xF0u,
+        0x89u, 0x74u, 0x24u, 0x10u,
+        0x58u, 0x5Eu, 0x50u, 0xC3u
+      };
+      writePatch((LPVOID)phaseErrorAlienateAddr, codePhaseErrorAlienatePe2, sizeof(codePhaseErrorAlienatePe2));
+
+      static constexpr BYTE codePhaseErrorInvitePe2[10] = {
+        0x85u, 0xD2u,                             // test edx, edx
+        0x7Du, 0x03u,                             // jge +3
+        0xC1u, 0xE2u, 0x02u,                      // shl edx, 2
+        0x33u, 0xDBu,                             // xor ebx, ebx
+        0xC3u                                     // ret
+      };
+      writePatch((LPVOID)phaseErrorInviteAddr, codePhaseErrorInvitePe2, sizeof(codePhaseErrorInvitePe2));
+
+      if (friendToAlienate) {
+        writeRelCall(0x499AC0u, phaseErrorAlienateAddr);
+        writeRelCall(0x49BA6Bu, phaseErrorInviteAddr);
+      } else {
+        static constexpr BYTE kOrigPhaseErrorAlienate[5] = { 0x5Eu, 0x89u, 0x44u, 0x24u, 0x08u };
+        static constexpr BYTE kOrigPhaseErrorInvite[5]   = { 0x8Bu, 0xDAu, 0xC1u, 0xEBu, 0x1Fu };
+        writePatch((LPVOID)0x499AC0u, kOrigPhaseErrorAlienate, sizeof(kOrigPhaseErrorAlienate));
+        writePatch((LPVOID)0x49BA6Bu, kOrigPhaseErrorInvite, sizeof(kOrigPhaseErrorInvite));
+      }
+    }
+  }
+
+  // 23. AI Military, Dispatch, Captive, Attack Disorder & Nature Attract (Phase 2C-3B1, allocBase + 0xA4A0..0xA74A).
+  {
+    // 23a. Parameter1165 (電腦出征數目不限): 23B inline at PE2 0x004BC1C3
+    const bool unlimitedDispatch = field<DWORD>(san9::injection2026::Parameter1165) != 0;
+    const BYTE param1165Patch[23] = {
+      0x8Bu, 0x76u, 0x0Cu,                               // mov esi, [esi+0xC]
+      0x3Bu, 0x75u, 0x00u,                               // cmp esi, [ebp+0]
+      0x76u, 0x04u,                                      // jbe +4
+      unlimitedDispatch ? static_cast<BYTE>(0x89u) : static_cast<BYTE>(0x83u),
+      unlimitedDispatch ? static_cast<BYTE>(0x75u) : static_cast<BYTE>(0xE6u),
+      0x00u,                                             // mov [ebp+0], esi (ON) / and esi, 0 (OFF)
+      0x90u,                                             // nop
+      0xC7u, 0x84u, 0x24u, 0x34u, 0x04u, 0x00u, 0x00u, 0xFFu, 0xFFu, 0xFFu, 0xFFu // mov [esp+0x434], -1
+    };
+    writePatch((LPVOID)0x4BC1C3u, param1165Patch, sizeof(param1165Patch));
+
+    if (const DWORD allocBase = field<DWORD>(san9::layout2026::AllocationBase); allocBase != 0)
+    {
+      const auto writeLe32 = [](BYTE *dst, DWORD value)
+      {
+        std::memcpy(dst, &value, sizeof(value));
+      };
+      const auto writeRelCall = [&](DWORD patchAddress, DWORD targetAddress)
+      {
+        const DWORD rel = targetAddress - (patchAddress + 5u);
+        const BYTE callPatch[5] = {
+          0xE8u,
+          static_cast<BYTE>(rel & 0xFFu),
+          static_cast<BYTE>((rel >> 8u) & 0xFFu),
+          static_cast<BYTE>((rel >> 16u) & 0xFFu),
+          static_cast<BYTE>((rel >> 24u) & 0xFFu)
+        };
+        writePatch((LPVOID)patchAddress, callPatch, sizeof(callPatch));
+      };
+
+      const DWORD npcAttackIntensiveAddr  = allocBase + 0xA4A0u; // 1B data
+      const DWORD natureAttractCoefAddr   = allocBase + 0xA4A1u; // 1B data
+      const DWORD tryInviteCaptiveAddr    = allocBase + 0xA4B0u; // 129B
+      const DWORD mainForceDispatchAddr   = allocBase + 0xA550u; // 95B
+      const DWORD testNotNullCityAddr     = allocBase + 0xA5C0u; // 41B
+      const DWORD testAttackGoalForceAddr = allocBase + 0xA600u; // 144B
+      const DWORD natureAttractAddr       = allocBase + 0xA6B0u; // 155B
+
+      // 23b. TryInviteCaptive (FriendToAlienateEnabled): reversible hook at PE2 0x004BEBD1
+      static constexpr BYTE codeTryInviteCaptivePe2[129] = {
+        0x51u, 0x55u,                                      // push ecx; push ebp
+        0x8Bu, 0x6Fu, 0x04u,                               // mov ebp, [edi+4]
+        0x85u, 0xEDu, 0x74u, 0x70u,                        // test ebp, ebp; je call_orig (+0x79)
+        // loop_captive (+0x09):
+        0x8Bu, 0x4Du, 0x08u,                               // mov ecx, [ebp+8]
+        0x80u, 0xB9u, 0x84u, 0x00u, 0x00u, 0x00u, 0x04u,   // cmp byte ptr [ecx+0x84], 4
+        0x75u, 0x5Du,                                      // jne next_captive (+0x72)
+        0x8Bu, 0x01u, 0xFFu, 0x50u, 0x3Cu,                 // mov eax, [ecx]; call [eax+0x3C]
+        0x85u, 0xC0u, 0x74u, 0x54u,                        // test eax, eax; je next_captive
+        0x8Bu, 0x45u, 0x08u,                               // mov eax, [ebp+8]
+        0x83u, 0x78u, 0x50u, 0x3Cu, 0x7Du, 0x12u,          // cmp [eax+0x50], 60; jge not_garbage (+0x39)
+        0x83u, 0x78u, 0x58u, 0x41u, 0x7Du, 0x0Cu,          // cmp [eax+0x58], 65; jge not_garbage
+        0x83u, 0x78u, 0x60u, 0x3Cu, 0x7Du, 0x06u,          // cmp [eax+0x60], 60; jge not_garbage
+        0x83u, 0x78u, 0x68u, 0x41u, 0x7Cu, 0x39u,          // cmp [eax+0x68], 65; jl next_captive
+        // not_garbage (+0x39):
+        0x8Bu, 0x4Eu, 0x38u,                               // mov ecx, [esi+0x38]
+        0xB8u, 0x40u, 0x15u, 0x44u, 0x00u, 0xFFu, 0xD0u,   // call 0x00441540 (PE2 Force::GetMonarch)
+        0x85u, 0xC0u, 0x74u, 0x2Bu,                        // test eax, eax; je next_captive
+        0x50u, 0x8Bu, 0x4Du, 0x08u,                        // push eax; mov ecx, [ebp+8]
+        0xB8u, 0x70u, 0xF6u, 0x44u, 0x00u, 0xFFu, 0xD0u,   // call 0x0044F670 (PE2 Person::GetXiangXingDiff)
+        0x3Cu, 0x14u, 0x7Du, 0x1Cu,                        // cmp al, 20; jge next_captive
+        0x8Bu, 0x4Bu, 0x04u,                               // mov ecx, [ebx+4]
+        0x85u, 0xC9u, 0x74u, 0x15u,                        // test ecx, ecx; je next_captive
+        0x8Bu, 0x45u, 0x08u,                               // mov eax, [ebp+8]
+        0x5Du, 0x59u,                                      // pop ebp; pop ecx
+        0x89u, 0x44u, 0x24u, 0x20u,                        // mov [esp+0x20], eax (caller [esp+0x1C] = captive)
+        0x8Bu, 0x41u, 0x08u,                               // mov eax, [ecx+8]
+        0x89u, 0x44u, 0x24u, 0x1Cu,                        // mov [esp+0x1C], eax (caller [esp+0x18] = officer)
+        0x83u, 0x04u, 0x24u, 0x15u,                        // add dword ptr [esp], 0x15 (0x4BEBD6 -> 0x4BEBEB)
+        0xC3u,
+        // next_captive (+0x72):
+        0x8Bu, 0x6Du, 0x00u,                               // mov ebp, [ebp]
+        0x85u, 0xEDu, 0x75u, 0x90u,                        // test ebp, ebp; jne loop_captive
+        // call_orig (+0x79):
+        0x5Du, 0x59u,                                      // pop ebp; pop ecx
+        0x68u, 0x00u, 0x63u, 0x4Bu, 0x00u,                 // push 0x004B6300
+        0xC3u
+      };
+      writePatch((LPVOID)tryInviteCaptiveAddr, codeTryInviteCaptivePe2, sizeof(codeTryInviteCaptivePe2));
+      if (field<DWORD>(san9::injection2026::FriendToAlienateEnabled) != 0) {
+        writeRelCall(0x4BEBD1u, tryInviteCaptiveAddr);
+      } else {
+        static constexpr BYTE kOrigTryInviteCaptive[5] = { 0xE8u, 0x2Au, 0x77u, 0xFFu, 0xFFu };
+        writePatch((LPVOID)0x4BEBD1u, kOrigTryInviteCaptive, sizeof(kOrigTryInviteCaptive));
+      }
+
+      // 23c. MunicipalDraftEnabled (禁止玩家委任軍團運輸和救援): hook at PE2 0x004A9BBD
+      const bool disableSubforceTransport = field<DWORD>(san9::injection2026::MunicipalDraftEnabled) != 0;
+      const BYTE codeMainForceDispatchPe2[95] = {
+        0x51u,                                             // push ecx
+        0x8Bu, 0x4Cu, 0x24u, 0x1Cu,                        // mov ecx, [esp+0x1C] (PE2 Force*)
+        0x85u, 0xC9u, 0x74u, 0x10u,                        // test ecx, ecx; je fail_pop
+        0xE8u, 0x11u, 0x00u, 0x00u, 0x00u,                 // call test_npc_first_force
+        0x85u, 0xC0u, 0x59u, 0x74u, 0x07u,                 // test eax, eax; pop ecx; je ret_fail
+        0x68u, 0x10u, 0x4Au, 0x47u, 0x00u, 0xC3u,          // push 0x00474A10; ret
+        0x59u,                                             // fail_pop: pop ecx
+        0x33u, 0xC0u, 0xC2u, 0x08u, 0x00u,                 // ret_fail: xor eax, eax; ret 8
+        // test_npc_first_force (+0x1F):
+        0x8Bu, 0x81u, 0xB8u, 0x00u, 0x00u, 0x00u,          // mov eax, [ecx+0xB8]
+        0x85u, 0xC0u, 0x74u, 0x0Bu,                        // test eax, eax; je fail_ret
+        0x3Bu, 0xC8u, 0x75u, 0x01u, 0xC3u,                 // cmp ecx, eax; jne test_player_force; ret
+        0xF6u, 0x40u, 0x34u, 0x01u,                        // test byte ptr [eax+0x34], 1
+        0x75u, disableSubforceTransport ? static_cast<BYTE>(0x00u) : static_cast<BYTE>(0x03u), // [+0x33]
+        0x33u, 0xC0u, 0xC3u,                               // fail_ret: xor eax, eax; ret
+        0xBAu, 0x78u, 0x3Cu, 0x26u, 0x01u,                 // mov edx, 0x01263C78 (PE2 ForceArray)
+        0x3Bu, 0xD0u, 0x74u, 0x0Cu,                        // cmp edx, eax; je next_force
+        0x3Bu, 0xD1u, 0x74u, 0x16u,                        // cmp edx, ecx; je end_loop
+        0x39u, 0x82u, 0xB8u, 0x00u, 0x00u, 0x00u, 0x74u, 0x0Eu, // cmp [edx+0xB8], eax; je end_loop
+        0x81u, 0xC2u, 0xD4u, 0x00u, 0x00u, 0x00u,          // add edx, 0xD4
+        0x81u, 0xFAu, 0x0Cu, 0x65u, 0x26u, 0x01u,          // cmp edx, 0x0126650C
+        0x7Eu, 0xE2u,                                      // jle loop_force
+        0x3Bu, 0xD1u, 0x75u, 0xD6u,                        // cmp edx, ecx; jne fail_ret
+        0xC3u
+      };
+      writePatch((LPVOID)mainForceDispatchAddr, codeMainForceDispatchPe2, sizeof(codeMainForceDispatchPe2));
+      writeRelCall(0x4A9BBDu, mainForceDispatchAddr);
+
+      // 23d. NpcAttackDisorder + GoalNullCity (PE2 0x004BD874 & 0x004BD789)
+      DWORD intensive = field<DWORD>(san9::injection2026::NpcAttackDisorder);
+      if (intensive != 0) intensive = 10u - intensive;
+      const BYTE intensiveByte = static_cast<BYTE>(intensive & 0xFFu);
+      writePatch((LPVOID)npcAttackIntensiveAddr, &intensiveByte, 1u);
+
+      const DWORD goalNullCityValue = field<DWORD>(san9::injection2026::GoalNullCity);
+      writePatch((LPVOID)field<DWORD>(san9::injection2026::GoalNullCityAddr), &goalNullCityValue, sizeof(goalNullCityValue));
+
+      BYTE codeTestAttackGoalForcePe2[144] = {
+        0x56u, 0x8Bu, 0x54u, 0x24u, 0x08u,
+        0x8Bu, 0x82u, 0xCCu, 0x00u, 0x00u, 0x00u,
+        0x85u, 0xC0u, 0x74u, 0x10u,
+        0x8Bu, 0xB0u, 0xB8u, 0x00u, 0x00u, 0x00u,
+        0x85u, 0xF6u, 0x74u, 0x06u,
+        0xF6u, 0x46u, 0x34u, 0x01u, 0x74u, 0x09u,
+        0xB8u, 0x01u, 0x00u, 0x00u, 0x00u, 0x5Eu, 0xC2u, 0x04u, 0x00u,
+        0x8Bu, 0x51u, 0x0Cu, 0xC1u, 0xEAu, 0x0Cu, 0x8Bu, 0xC2u, 0x24u, 0x0Fu,
+        0x3Cu, 0x02u, 0x75u, 0x09u, 0xC1u, 0xEAu, 0x04u, 0x4Au, 0x3Au, 0x56u, 0x04u, 0x74u, 0xE0u,
+        0x8Bu, 0x81u, 0xBCu, 0x00u, 0x00u, 0x00u,
+        0x85u, 0xC0u, 0x74u, 0x41u,
+        0xFFu, 0x70u, 0x74u, 0x56u,
+        0xB8u, 0x00u, 0x30u, 0x44u, 0x00u, 0xFFu, 0xD0u, // call 0x00443000 (PE2 Force::GetDiplomacy)
+        0x83u, 0xE8u, 0x3Cu, 0xF7u, 0xD8u,
+        0x85u, 0xC0u, 0x5Au, 0x7Eu, 0x2Cu,
+        0x8Au, 0x0Du, 0x00u, 0x00u, 0x00u, 0x00u,        // [+0x60] mov cl, [npcAttackIntensiveAddr]
+        0x84u, 0xC9u, 0x74u, 0x07u,
+        0xC1u, 0xE0u, 0x04u, 0xD3u, 0xE8u, 0xEBu, 0x11u,
+        0xC1u, 0xE8u, 0x01u,
+        0x83u, 0xEAu, 0x05u, 0x85u, 0xD2u, 0x7Du, 0x02u, 0x33u, 0xD2u,
+        0x6Bu, 0xD2u, 0x07u, 0x03u, 0xC2u,
+        0x50u, 0xB8u, 0x60u, 0x5Fu, 0x4Bu, 0x00u, 0xFFu, 0xD0u, // call 0x004B5F60 (PE2 RandPercent)
+        0xEBu, 0x02u, 0x33u, 0xC0u, 0x5Eu, 0xC2u, 0x04u, 0x00u
+      };
+      writeLe32(codeTestAttackGoalForcePe2 + 0x60, npcAttackIntensiveAddr);
+      writePatch((LPVOID)testAttackGoalForceAddr, codeTestAttackGoalForcePe2, sizeof(codeTestAttackGoalForcePe2));
+
+      BYTE codeTestNotNullCityPe2[41] = {
+        0x8Bu, 0x4Bu, 0x38u,
+        0x83u, 0x79u, 0x24u, 0x04u, 0x7Cu, 0x03u,
+        0x33u, 0xC0u, 0xC3u,
+        0x56u, 0x55u,
+        0xB8u, 0x60u, 0x78u, 0x4Bu, 0x00u, 0xFFu, 0xD0u, // call 0x004B7860
+        0x83u, 0xC4u, 0x08u,
+        0x85u, 0xC0u, 0x75u, 0x01u, 0xC3u,
+        0x8Bu, 0x4Bu, 0x38u, 0x56u,
+        0xB8u, 0x00u, 0x00u, 0x00u, 0x00u, 0xFFu, 0xD0u, // [+0x22] call testAttackGoalForceAddr
+        0xC3u
+      };
+      writeLe32(codeTestNotNullCityPe2 + 0x22, testAttackGoalForceAddr);
+      writePatch((LPVOID)testNotNullCityAddr, codeTestNotNullCityPe2, sizeof(codeTestNotNullCityPe2));
+      writeRelCall(0x4BD789u, testNotNullCityAddr);
+
+      // 23e. NatureAttractCoef (相性同化係數): called from codeBeforeGoEconPe2
+      const BYTE natureAttractCoef = static_cast<BYTE>(field<DWORD>(san9::injection2026::NatureAttractCoef) & 0xFFu);
+      writePatch((LPVOID)natureAttractCoefAddr, &natureAttractCoef, 1u);
+      BYTE codeNatureAttractPe2[155] = {
+        0x0Fu, 0xB6u, 0x05u, 0x00u, 0x00u, 0x00u, 0x00u,   // [+0x03] movzx eax, byte ptr [natureAttractCoefAddr]
+        0x85u, 0xC0u, 0x75u, 0x01u, 0xC3u,
+        0x56u, 0x57u, 0x53u, 0x55u,
+        0x6Bu, 0xD8u, 0x0Au,
+        0xBDu, 0x96u, 0x00u, 0x00u, 0x00u,
+        0xBEu, 0x20u, 0x8Fu, 0x26u, 0x01u,                 // mov esi, 0x01268F20 (PE2 PersonArray)
+        0x8Bu, 0x86u, 0x84u, 0x00u, 0x00u, 0x00u,
+        0x48u, 0x83u, 0xF8u, 0x02u, 0x77u, 0x5Fu,
+        0x8Bu, 0xCEu,
+        0xB8u, 0xB0u, 0x05u, 0x45u, 0x00u, 0xFFu, 0xD0u,   // call 0x004505B0 (CPersonData::GetForce)
+        0x85u, 0xC0u, 0x74u, 0x52u,
+        0x8Bu, 0xB8u, 0xBCu, 0x00u, 0x00u, 0x00u,
+        0x85u, 0xFFu, 0x74u, 0x48u,
+        0x8Bu, 0x86u, 0xF4u, 0x00u, 0x00u, 0x00u,
+        0x3Bu, 0x87u, 0xF4u, 0x00u, 0x00u, 0x00u, 0x75u, 0x3Au,
+        0x83u, 0xFBu, 0x64u, 0x7Du, 0x0Cu,
+        0x53u, 0xB8u, 0x60u, 0x5Fu, 0x4Bu, 0x00u, 0xFFu, 0xD0u, // call 0x004B5F60 (RandPercent)
+        0x85u, 0xC0u, 0x74u, 0x29u,
+        0x8Bu, 0x47u, 0x6Cu, 0x8Bu, 0x56u, 0x6Cu,
+        0x2Bu, 0xC2u, 0x7Cu, 0x10u, 0x74u, 0x1Du,
+        0x83u, 0xF8u, 0x4Bu, 0x7Eu, 0x0Eu,
+        0x4Au, 0x85u, 0xD2u, 0x7Du, 0x02u, 0x03u, 0xD5u, 0xEBu, 0x0Cu,
+        0x83u, 0xF8u, 0xB5u, 0x7Du, 0xF2u,
+        0x42u, 0x3Bu, 0xD5u, 0x7Cu, 0x02u, 0x2Bu, 0xD5u,
+        0x89u, 0x56u, 0x6Cu,
+        0x81u, 0xC6u, 0x28u, 0x01u, 0x00u, 0x00u,
+        0x81u, 0xFEu, 0x30u, 0x66u, 0x2Au, 0x01u,          // cmp esi, 0x012A6630 (850 * 0x128)
+        0x7Cu, 0x87u,
+        0x5Du, 0x5Bu, 0x5Fu, 0x5Eu, 0xC3u
+      };
+      writeLe32(codeNatureAttractPe2 + 0x03, natureAttractCoefAddr);
+      writePatch((LPVOID)natureAttractAddr, codeNatureAttractPe2, sizeof(codeNatureAttractPe2));
+    }
+  }
+
+  // 24. NpcAllieAttackEnabled + EnableBaramArrayEnabled (Phase 2C-3B2A, allocBase + 0xA750..0xAA9A).
+  {
+    if (const DWORD allocBase = field<DWORD>(san9::layout2026::AllocationBase); allocBase != 0)
+    {
+      const auto writeLe32 = [](BYTE *dst, DWORD value)
+      {
+        std::memcpy(dst, &value, sizeof(value));
+      };
+      const auto writeRelCall = [&](DWORD patchAddress, DWORD targetAddress)
+      {
+        const DWORD rel = targetAddress - (patchAddress + 5u);
+        const BYTE callPatch[5] = {
+          0xE8u,
+          static_cast<BYTE>(rel & 0xFFu),
+          static_cast<BYTE>((rel >> 8u) & 0xFFu),
+          static_cast<BYTE>((rel >> 16u) & 0xFFu),
+          static_cast<BYTE>((rel >> 24u) & 0xFFu)
+        };
+        writePatch((LPVOID)patchAddress, callPatch, sizeof(callPatch));
+      };
+      const auto writeRelCallNop6 = [&](DWORD patchAddress, DWORD targetAddress)
+      {
+        const DWORD rel = targetAddress - (patchAddress + 5u);
+        const BYTE callPatch[6] = {
+          0xE8u,
+          static_cast<BYTE>(rel & 0xFFu),
+          static_cast<BYTE>((rel >> 8u) & 0xFFu),
+          static_cast<BYTE>((rel >> 16u) & 0xFFu),
+          static_cast<BYTE>((rel >> 24u) & 0xFFu),
+          0x90u
+        };
+        writePatch((LPVOID)patchAddress, callPatch, sizeof(callPatch));
+      };
+
+      const DWORD buildingAttackedCoefAddr = allocBase + 0xA750u; // 250B data ([0..49] cities, [50..249] facilities)
+      const DWORD updateAttackedCoefAddr   = allocBase + 0xA850u; // 126B
+      const DWORD getPlayerCityAddr        = allocBase + 0xA8D0u; // 176B
+      const DWORD allieAttackAddr          = allocBase + 0xA990u; // 46B
+      const DWORD notAttackNearTroopAddr   = allocBase + 0xA9D0u; // 84B
+      const DWORD useBaramArrayAddr        = allocBase + 0xAA30u; // 107B
+      const DWORD dispatchToPlayerAddr     = allocBase + 0xAAA0u; // 103B
+      const DWORD relayFailedDispatchAddr  = allocBase + 0xAB30u; // 150B
+      const DWORD relayVisitedAddr         = allocBase + 0xAC00u; // 50B data
+
+      // 24a. codeUpdateAttackedCoefPe2 (126B @ +0xA850): called from codeBeforeGoEconPe2 (also zeroes relayVisited[50])
+      BYTE codeUpdateAttackedCoefPe2[126] = {
+        0x56u, 0x57u, 0x53u,
+        0xBFu, 0x00u, 0x00u, 0x00u, 0x00u,                 // [+0x04] mov edi, buildingAttackedCoefAddr
+        0x33u, 0xC0u, 0xB9u, 0xFAu, 0x00u, 0x00u, 0x00u, 0xF3u, 0xAAu,
+        0xBFu, 0x00u, 0x00u, 0x00u, 0x00u,                 // [+0x12] mov edi, relayVisitedAddr
+        0x6Au, 0x32u, 0x59u, 0xF3u, 0xAAu,                 // push 50; pop ecx; rep stosb
+        0xBFu, 0x00u, 0x00u, 0x00u, 0x00u,                 // [+0x1C] mov edi, buildingAttackedCoefAddr
+        0xBEu, 0xF0u, 0x93u, 0x4Cu, 0x01u,                 // mov esi, 0x014C93F0 (PE2 TroopArray)
+        0x83u, 0x7Eu, 0x24u, 0x00u, 0x74u, 0x41u,
+        0xF6u, 0x46u, 0x20u, 0x03u, 0x75u, 0x3Bu,
+        0x80u, 0x7Eu, 0x58u, 0x26u, 0x75u, 0x35u,
+        0x0Fu, 0xB6u, 0x4Eu, 0x50u,
+        0x8Au, 0x46u, 0x52u,
+        0x3Cu, 0x05u, 0x74u, 0x07u,
+        0x3Cu, 0x04u, 0x75u, 0x26u,
+        0x83u, 0xC1u, 0x32u,
+        0x81u, 0xF9u, 0xFAu, 0x00u, 0x00u, 0x00u, 0x73u, 0x1Bu,
+        0x8Bu, 0x86u, 0x88u, 0x00u, 0x00u, 0x00u,
+        0xC1u, 0xE8u, 0x0Au,
+        0x0Fu, 0xB6u, 0x1Cu, 0x0Fu, 0x03u, 0xC3u,
+        0x3Du, 0xFFu, 0x00u, 0x00u, 0x00u, 0x7Eu, 0x02u, 0xB0u, 0xFFu,
+        0x88u, 0x04u, 0x0Fu,
+        0x81u, 0xC6u, 0x04u, 0x01u, 0x00u, 0x00u,
+        0x81u, 0xFEu, 0x70u, 0xE0u, 0x51u, 0x01u,          // cmp esi, 0x0151E070 (850 * 0x104)
+        0x7Cu, 0xABu,
+        0x5Bu, 0x5Fu, 0x5Eu, 0xC3u
+      };
+      writeLe32(codeUpdateAttackedCoefPe2 + 0x04, buildingAttackedCoefAddr);
+      writeLe32(codeUpdateAttackedCoefPe2 + 0x12, relayVisitedAddr);
+      writeLe32(codeUpdateAttackedCoefPe2 + 0x1C, buildingAttackedCoefAddr);
+      writePatch((LPVOID)updateAttackedCoefAddr, codeUpdateAttackedCoefPe2, sizeof(codeUpdateAttackedCoefPe2));
+
+      // 24b. NpcAllieAttackEnabled (電腦群攻): 3 caves + 3 reversible hooks
+      BYTE codeGetPlayerCityPe2[176] = {
+        0x8Bu, 0x46u, 0x38u,
+        0x83u, 0x78u, 0x24u, 0x02u, 0x7Cu, 0x06u,
+        0x68u, 0xB0u, 0xD4u, 0x4Bu, 0x00u, 0xC3u,        // push 0x004BD4B0; ret
+        0x8Bu, 0x80u, 0xB8u, 0x00u, 0x00u, 0x00u,
+        0x85u, 0xC0u, 0x74u, 0x06u,
+        0xF6u, 0x40u, 0x34u, 0x01u, 0x74u, 0x05u,
+        0x33u, 0xC0u, 0xC2u, 0x04u, 0x00u,
+        0x8Bu, 0x4Cu, 0x24u, 0x04u, 0x53u, 0x57u,
+        0x8Bu, 0x59u, 0x04u, 0x85u, 0xDBu, 0x74u, 0x71u,
+        0x8Bu, 0x7Bu, 0x08u,
+        0x8Bu, 0x97u, 0xCCu, 0x00u, 0x00u, 0x00u,
+        0x85u, 0xD2u, 0x74u, 0x5Eu,
+        0xF6u, 0x42u, 0x34u, 0x01u, 0x74u, 0x58u,
+        0x52u, 0xFFu, 0x76u, 0x38u,
+        0xB8u, 0xD0u, 0x77u, 0x4Bu, 0x00u, 0xFFu, 0xD0u, // call 0x004B77D0
+        0x83u, 0xC4u, 0x08u, 0x85u, 0xC0u, 0x74u, 0x46u,
+        0x0Fu, 0xB6u, 0x47u, 0x04u,
+        0x80u, 0xB8u, 0x00u, 0x00u, 0x00u, 0x00u, 0x09u, // [+0x5C] buildingAttackedCoefAddr
+        0x7Du, 0x3Fu,
+        0xBAu, 0xB8u, 0x80u, 0x24u, 0x01u,               // mov edx, 0x012480B8 (PE2 FacilityArray)
+        0x39u, 0x7Au, 0x44u, 0x75u, 0x21u,
+        0x8Bu, 0x82u, 0xCCu, 0x00u, 0x00u, 0x00u,
+        0x3Bu, 0x87u, 0xCCu, 0x00u, 0x00u, 0x00u, 0x75u, 0x13u,
+        0x80u, 0x7Au, 0x06u, 0x05u, 0x74u, 0x0Du,
+        0x0Fu, 0xB6u, 0x42u, 0x04u,
+        0x80u, 0xB8u, 0x00u, 0x00u, 0x00u, 0x00u, 0x09u, // [+0x87] buildingAttackedCoefAddr + 50
+        0x7Du, 0x14u,
+        0x81u, 0xC2u, 0xBCu, 0x01u, 0x00u, 0x00u,
+        0x81u, 0xFAu, 0x98u, 0xDBu, 0x25u, 0x01u,        // cmp edx, 0x0125DB98
+        0x7Cu, 0xCCu,
+        0x8Bu, 0x1Bu, 0x85u, 0xDBu, 0x75u, 0x8Fu,
+        0x33u, 0xC0u, 0x85u, 0xDBu, 0x74u, 0x03u,
+        0x8Bu, 0x43u, 0x08u,
+        0x5Fu, 0x5Bu, 0xC2u, 0x04u, 0x00u
+      };
+      writeLe32(codeGetPlayerCityPe2 + 0x5C, buildingAttackedCoefAddr);
+      writeLe32(codeGetPlayerCityPe2 + 0x87, buildingAttackedCoefAddr + 50u);
+      writePatch((LPVOID)getPlayerCityAddr, codeGetPlayerCityPe2, sizeof(codeGetPlayerCityPe2));
+
+      static constexpr BYTE codeAllieAttackPe2[46] = {
+        0x3Bu, 0x87u, 0xB8u, 0x00u, 0x00u, 0x00u, 0x75u, 0x01u, 0xC3u,
+        0x8Bu, 0x8Cu, 0x24u, 0x88u, 0x00u, 0x00u, 0x00u,
+        0x85u, 0xC9u, 0x74u, 0x10u,
+        0x8Bu, 0x89u, 0xCCu, 0x00u, 0x00u, 0x00u,
+        0x85u, 0xC9u, 0x74u, 0x06u,
+        0xF6u, 0x41u, 0x34u, 0x01u, 0x75u, 0x07u,
+        0x3Bu, 0x87u, 0xB8u, 0x00u, 0x00u, 0x00u, 0xC3u,
+        0x3Bu, 0xC0u, 0xC3u
+      };
+      writePatch((LPVOID)allieAttackAddr, codeAllieAttackPe2, sizeof(codeAllieAttackPe2));
+
+      static constexpr BYTE codeNotAttackNearTroopPe2[84] = {
+        0x80u, 0x79u, 0x58u, 0x26u, 0x75u, 0x46u,
+        0x8Au, 0x41u, 0x52u, 0x3Cu, 0x03u, 0x74u, 0x3Fu,
+        0x0Fu, 0xB6u, 0x51u, 0x50u,
+        0xB9u, 0x20u, 0x61u, 0x45u, 0x00u,               // PE2 GetCity 0x00456120
+        0x3Cu, 0x05u, 0x74u, 0x05u,
+        0xB9u, 0xB0u, 0x60u, 0x45u, 0x00u,               // PE2 GetFacility 0x004560B0
+        0x52u, 0xFFu, 0xD1u, 0x5Au,
+        0x85u, 0xC0u, 0x74u, 0x25u,
+        0x8Bu, 0x88u, 0xCCu, 0x00u, 0x00u, 0x00u,
+        0x85u, 0xC9u, 0x74u, 0x1Bu,
+        0xF6u, 0x41u, 0x34u, 0x01u, 0x74u, 0x15u,
+        0x57u, 0xB8u, 0xD0u, 0x35u, 0x44u, 0x00u, 0xFFu, 0xD0u, // PE2 Force::IsSameMonarchAsTroop 0x004435D0
+        0x85u, 0xC0u, 0x75u, 0x09u,
+        0x5Au, 0x68u, 0x4Du, 0x91u, 0x46u, 0x00u, 0xC2u, 0x04u, 0x00u, // return to 0x0046914D (mov ebx, 2)
+        0x8Bu, 0xCEu, 0x68u, 0x80u, 0x51u, 0x46u, 0x00u, 0xC3u         // tail-jump 0x00465180
+      };
+      writePatch((LPVOID)notAttackNearTroopAddr, codeNotAttackNearTroopPe2, sizeof(codeNotAttackNearTroopPe2));
+
+      if (field<DWORD>(san9::injection2026::NpcAllieAttackEnabled) != 0) {
+        writeRelCall(0x4BD83Du, getPlayerCityAddr);
+        writeRelCallNop6(0x4BB64Au, allieAttackAddr);
+        writeRelCall(0x4690D1u, notAttackNearTroopAddr);
+      } else {
+        static constexpr BYTE kOrigGetPlayerCity[5]      = { 0xE8u, 0x6Eu, 0xFCu, 0xFFu, 0xFFu };
+        static constexpr BYTE kOrigAllieAttack[6]        = { 0x3Bu, 0x87u, 0xB8u, 0x00u, 0x00u, 0x00u };
+        static constexpr BYTE kOrigNotAttackNearTroop[5] = { 0xE8u, 0xAAu, 0xC0u, 0xFFu, 0xFFu };
+        writePatch((LPVOID)0x4BD83Du, kOrigGetPlayerCity, sizeof(kOrigGetPlayerCity));
+        writePatch((LPVOID)0x4BB64Au, kOrigAllieAttack, sizeof(kOrigAllieAttack));
+        writePatch((LPVOID)0x4690D1u, kOrigNotAttackNearTroop, sizeof(kOrigNotAttackNearTroop));
+      }
+
+      // 24c. EnableBaramArrayEnabled (啟用電腦蠻族陣型): reversible hook at PE2 0x004BC1DE
+      static constexpr BYTE codeUseBaramArrayPe2[107] = {
+        0x85u, 0xF6u, 0x74u, 0x61u,
+        0x51u, 0x56u, 0x53u,
+        0x8Bu, 0x45u, 0x08u, 0x85u, 0xC0u, 0x74u, 0x54u,
+        0x8Bu, 0x70u, 0x04u, 0x85u, 0xF6u, 0x74u, 0x4Du,
+        0x8Bu, 0x4Eu, 0x08u, 0x85u, 0xC9u, 0x74u, 0x40u,
+        0x8Bu, 0x51u, 0x6Cu, 0x85u, 0xD2u, 0x74u, 0x39u,
+        0x8Au, 0x42u, 0x04u,
+        0x3Cu, 0x00u, 0x75u, 0x09u,
+        0xBBu, 0x12u, 0x00u, 0x00u, 0x00u, 0x6Au, 0x0Fu, 0xEBu, 0x0Bu,
+        0x3Cu, 0x02u, 0x75u, 0x25u,
+        0xBBu, 0x10u, 0x00u, 0x00u, 0x00u, 0x6Au, 0x0Au,
+        0xB8u, 0x60u, 0x5Fu, 0x4Bu, 0x00u, 0xFFu, 0xD0u,   // PE2 RandPercent 0x004B5F60
+        0x85u, 0xC0u, 0x74u, 0x13u,
+        0x53u, 0xB8u, 0x80u, 0x6Bu, 0x45u, 0x00u, 0xFFu, 0xD0u, 0x5Bu, // PE2 GetFormation 0x00456B80
+        0x85u, 0xC0u, 0x74u, 0x06u,
+        0x8Bu, 0x4Eu, 0x08u, 0x89u, 0x41u, 0x6Cu,
+        0x8Bu, 0x36u, 0x85u, 0xF6u, 0x75u, 0xB3u,
+        0x5Bu, 0x5Eu, 0x59u,
+        0x68u, 0xF0u, 0x15u, 0x47u, 0x00u, 0xC3u           // tail-jump 0x004715F0
+      };
+      writePatch((LPVOID)useBaramArrayAddr, codeUseBaramArrayPe2, sizeof(codeUseBaramArrayPe2));
+      if (field<DWORD>(san9::injection2026::EnableBaramArrayEnabled) != 0) {
+        writeRelCall(0x4BC1DEu, useBaramArrayAddr);
+      } else {
+        static constexpr BYTE kOrigUseBaramArray[5] = { 0xE8u, 0x0Du, 0x54u, 0xFBu, 0xFFu };
+        writePatch((LPVOID)0x4BC1DEu, kOrigUseBaramArray, sizeof(kOrigUseBaramArray));
+      }
+
+      // 24d. DispatchSoldierToPlayerEnabled (重點布兵): reversible hook at PE2 0x004C3A8D
+      const DWORD cityRelationAddr = field<DWORD>(4828u);
+      if (cityRelationAddr != 0) {
+        BYTE codeDispatchSoldierToPlayerPe2[103] = {
+          0xB8u, 0x20u, 0x67u, 0x50u, 0x00u, 0xFFu, 0xD0u,   // call 0x00506720 (orig desired garrison)
+          0x83u, 0xFEu, 0x32u, 0x73u, 0x5Au,                 // cmp esi, 50; jae done
+          0x8Bu, 0x4Cu, 0x24u, 0x58u,                        // mov ecx, [esp+0x58] (caller [esp+0x54] = Force*)
+          0x85u, 0xC9u, 0x74u, 0x52u,                        // test ecx, ecx; je done
+          0xF6u, 0x41u, 0x34u, 0x01u, 0x75u, 0x4Cu,          // test byte ptr [ecx+0x34], 1; jne done
+          0x50u, 0x53u, 0x55u, 0x57u,
+          0x8Bu, 0xEEu, 0xC1u, 0xE5u, 0x03u,
+          0x81u, 0xC5u, 0x00u, 0x00u, 0x00u, 0x00u,          // [+0x25] add ebp, cityRelationAddr
+          0x33u, 0xDBu,
+          0x0Fu, 0xB6u, 0x44u, 0x1Du, 0x00u,
+          0x3Bu, 0xC6u, 0x74u, 0x28u,
+          0x50u, 0xB8u, 0x20u, 0x61u, 0x45u, 0x00u, 0xFFu, 0xD0u, 0x5Au, // call 0x00456120 (GetCity)
+          0x85u, 0xC0u, 0x74u, 0x1Bu,
+          0x8Bu, 0x88u, 0xCCu, 0x00u, 0x00u, 0x00u,
+          0x85u, 0xC9u, 0x74u, 0x11u,
+          0xF6u, 0x41u, 0x34u, 0x01u, 0x74u, 0x0Bu,
+          0x5Fu, 0x5Du, 0x5Bu, 0x58u,
+          0x8Bu, 0xD0u, 0xD1u, 0xEAu, 0x03u, 0xC2u, 0xC3u,   // eax += eax >> 1 (1.5x garrison)
+          0x43u, 0x83u, 0xFBu, 0x08u, 0x7Cu, 0xC9u,
+          0x5Fu, 0x5Du, 0x5Bu, 0x58u,
+          0xC3u
+        };
+        writeLe32(codeDispatchSoldierToPlayerPe2 + 0x25, cityRelationAddr);
+        writePatch((LPVOID)dispatchToPlayerAddr, codeDispatchSoldierToPlayerPe2, sizeof(codeDispatchSoldierToPlayerPe2));
+      }
+      if (field<DWORD>(san9::injection2026::DispatchSoldierToPlayerEnabled) != 0 && cityRelationAddr != 0) {
+        writeRelCall(0x4C3A8Du, dispatchToPlayerAddr);
+      } else {
+        static constexpr BYTE kOrigDispatchToPlayer[5] = { 0xE8u, 0x8Eu, 0x2Cu, 0x04u, 0x00u };
+        writePatch((LPVOID)0x4C3A8Du, kOrigDispatchToPlayer, sizeof(kOrigDispatchToPlayer));
+      }
+
+      // 24e. EnableRelayDispatchEnabled (接力救援): reversible hook at PE2 0x004AA080
+      if (cityRelationAddr != 0) {
+        BYTE codeRelayFailedDispatchPe2[150] = {
+          0xB8u, 0xF0u, 0x15u, 0x47u, 0x00u, 0xFFu, 0xD0u,   // call 0x004715F0 (orig CObList::~CObList)
+          0x85u, 0xDBu, 0x0Fu, 0x84u, 0x86u, 0x00u, 0x00u, 0x00u,
+          0x8Bu, 0x43u, 0x44u, 0x85u, 0xC0u, 0x0Fu, 0x84u, 0x7Bu, 0x00u, 0x00u, 0x00u,
+          0x56u, 0x57u, 0x55u,
+          0x8Bu, 0xF8u,
+          0x0Fu, 0xB6u, 0x77u, 0x04u,
+          0x83u, 0xFEu, 0x32u, 0x73u, 0x6Au,
+          0x80u, 0xBEu, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,   // [+0x2A] cmp byte ptr [esi + relayVisitedAddr], 0
+          0x75u, 0x61u,
+          0xC6u, 0x86u, 0x00u, 0x00u, 0x00u, 0x00u, 0x01u,   // [+0x33] mov byte ptr [esi + relayVisitedAddr], 1
+          0x8Bu, 0xEEu, 0xC1u, 0xE5u, 0x03u,
+          0x81u, 0xC5u, 0x00u, 0x00u, 0x00u, 0x00u,          // [+0x3F] add ebp, cityRelationAddr
+          0x33u, 0xF6u,
+          0x0Fu, 0xB6u, 0x44u, 0x35u, 0x00u,
+          0x83u, 0xF8u, 0x32u, 0x73u, 0x3Du,                 // cmp eax, 50; jae next_mid (+0x8C)
+          0x80u, 0xB8u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,   // [+0x51] cmp byte ptr [eax + relayVisitedAddr], 0
+          0x75u, 0x34u,
+          0x50u, 0xB8u, 0x20u, 0x61u, 0x45u, 0x00u, 0xFFu, 0xD0u, 0x5Au, // call 0x00456120 (GetCity)
+          0x85u, 0xC0u, 0x74u, 0x27u,
+          0x3Bu, 0xC7u, 0x74u, 0x23u,
+          0x8Bu, 0x88u, 0xCCu, 0x00u, 0x00u, 0x00u,
+          0x3Bu, 0x8Fu, 0xCCu, 0x00u, 0x00u, 0x00u, 0x75u, 0x15u,
+          0xC6u, 0x82u, 0x00u, 0x00u, 0x00u, 0x00u, 0x01u,   // [+0x79] mov byte ptr [edx + relayVisitedAddr], 1
+          0x50u, 0x8Du, 0x4Cu, 0x24u, 0x30u,                 // push mid; lea ecx, [esp+0x30] (caller [esp+0x1C])
+          0xB8u, 0xE0u, 0x3Du, 0x47u, 0x00u, 0xFFu, 0xD0u,   // call 0x00473DE0 (PE2 CObList::AddTail)
+          0xEBu, 0x06u,
+          0x46u, 0x83u, 0xFEu, 0x08u, 0x7Cu, 0xB3u,
+          0x5Du, 0x5Fu, 0x5Eu,
+          0xC3u
+        };
+        writeLe32(codeRelayFailedDispatchPe2 + 0x2A, relayVisitedAddr);
+        writeLe32(codeRelayFailedDispatchPe2 + 0x33, relayVisitedAddr);
+        writeLe32(codeRelayFailedDispatchPe2 + 0x3F, cityRelationAddr);
+        writeLe32(codeRelayFailedDispatchPe2 + 0x51, relayVisitedAddr);
+        writeLe32(codeRelayFailedDispatchPe2 + 0x79, relayVisitedAddr);
+        writePatch((LPVOID)relayFailedDispatchAddr, codeRelayFailedDispatchPe2, sizeof(codeRelayFailedDispatchPe2));
+      }
+      if (field<DWORD>(san9::injection2026::EnableRelayDispatchEnabled) != 0 && cityRelationAddr != 0) {
+        writeRelCall(0x4AA080u, relayFailedDispatchAddr);
+      } else {
+        static constexpr BYTE kOrigRelayFailedDispatch[5] = { 0xE8u, 0x6Bu, 0x75u, 0xFCu, 0xFFu };
+        writePatch((LPVOID)0x4AA080u, kOrigRelayFailedDispatch, sizeof(kOrigRelayFailedDispatch));
+      }
+    }
+  }
 
   // 29. Computer AI reward & attack delay timing
   applyComputerWorkTiming();

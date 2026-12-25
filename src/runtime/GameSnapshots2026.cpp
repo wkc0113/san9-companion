@@ -25,12 +25,12 @@ Snapshot decodeConfiguration(const Config &saved, const Bytes &game, size_t name
 bool Runtime2026::readPersonSnapshot(san9::PersonSnapshot &snapshot)
 {
     std::vector<BYTE> game(san9::PersonSnapshot::Count * san9::PersonSnapshot::RecordSize);
-    return readGameMemory(0x1258EE0, game.data(), game.size()) && snapshot.decode(game.data(), game.size());
+    return readGameMemory(0x1268F20, game.data(), game.size()) && snapshot.decode(game.data(), game.size());
 }
 bool Runtime2026::readCitySnapshot(CitySnapshot2026 &snapshot)
 {
     std::array<BYTE, san9::CityConfig::Count * san9::CityConfig::GameRecordSize> game{};
-    if (!readGameMemory(0x124DB58, game.data(), game.size()))
+    if (!readGameMemory(0x125DB98, game.data(), game.size()))
         return false;
     const auto flags = configurationState();
     snapshot = decodeConfiguration<CitySnapshot2026>(
@@ -43,7 +43,7 @@ bool Runtime2026::readCitySnapshot(CitySnapshot2026 &snapshot)
 bool Runtime2026::readSkillSnapshot(SkillSnapshot2026 &snapshot)
 {
     std::array<BYTE, san9::SkillConfig::Count * san9::SkillConfig::GameRecordSize> game{};
-    if (!readGameMemory(0x14FDAD0, game.data(), game.size()))
+    if (!readGameMemory(0x150DB10, game.data(), game.size()))
         return false;
     const auto flags = configurationState();
     snapshot = decodeConfiguration<SkillSnapshot2026>(
@@ -56,7 +56,7 @@ bool Runtime2026::readSkillSnapshot(SkillSnapshot2026 &snapshot)
 bool Runtime2026::readFormationSnapshot(FormationSnapshot2026 &snapshot)
 {
     std::array<BYTE, san9::FormationConfig::Count * san9::FormationConfig::GameRecordSize> game{};
-    if (!readGameMemory(0x1500B70, game.data(), game.size()))
+    if (!readGameMemory(0x1510BB0, game.data(), game.size()))
         return false;
     const auto flags = configurationState();
     snapshot = decodeConfiguration<FormationSnapshot2026>(
@@ -68,7 +68,7 @@ bool Runtime2026::readFormationSnapshot(FormationSnapshot2026 &snapshot)
 }
 bool Runtime2026::readPlayerForces(std::vector<PlayerForce2026> &forces)
 {
-    constexpr DWORD base = 0x1253C38;
+    constexpr DWORD base = 0x1263C78;
     constexpr size_t stride = 0xD4;
     std::array<BYTE, 50 * stride> game{};
     if (!readGameMemory(base, game.data(), game.size()))

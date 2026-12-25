@@ -136,7 +136,7 @@ private:
     decltype(data_) savedData_{}, initialData_{};
     bool undoPending_ = false;
     std::uint64_t configurationEpoch_ = 0;
-    bool skipDurabilitySiegeSelection_ = true; // Preserve the companion default.
+    bool skipDurabilitySiegeSelection_ = false;
     ComputerWorkTiming2026 computerWorkTiming_;
     void applyComputerWorkTiming();
     void modifyBranches(ModifyReason2026 reason);
@@ -158,6 +158,7 @@ private:
     void applyCityConfiguration(ModifyReason2026 reason);
     void applySkillConfiguration();
     void applyFormationConfiguration(ModifyReason2026 reason);
+    void applyPersonConfiguration(ModifyReason2026 reason);
     void writeGameValue(DWORD target, DWORD value, SIZE_T size = sizeof(DWORD));
     bool checkVersion();
     BOOL updateZone(int enabled);

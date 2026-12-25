@@ -222,9 +222,58 @@ void store(DWORD address,DWORD value) {
 DWORD load(DWORD address,unsigned size=4) {
     DWORD value=0;for(unsigned i=0;i<size;++i) value|=DWORD(memory[address+i])<<(8*i);return value;
 }
+void storeBytes(DWORD address, const BYTE* bytes, size_t size) {
+    for(size_t i=0;i<size;++i) memory[address+static_cast<DWORD>(i)]=bytes[i];
+}
 void version(Runtime2026& runtime) {
-    const DWORD address=RuntimeTestAccess2026{runtime}.field<DWORD>(6444)+RuntimeTestAccess2026{runtime}.field<DWORD>(6448);
-    store(address,0xFEEF04BD);store(address+8,0x10000);store(address+12,0x10000);
+    const DWORD resourceBase=RuntimeTestAccess2026{runtime}.field<DWORD>(6444);
+    const DWORD fixedOffset=RuntimeTestAccess2026{runtime}.field<DWORD>(6448);
+    const DWORD fixedInfoAddress=resourceBase+fixedOffset;
+    const DWORD imageBase=0x00400000u;
+    const DWORD ntBase=imageBase+0x80u;
+    store(imageBase,0x00005A4Du);
+    store(imageBase+0x3Cu,0x80u);
+    store(ntBase,0x00004550u);
+    store(ntBase+24u,0x010Bu);
+    store(ntBase+24u+92u,16u);
+    store(ntBase+24u+96u+2u*8u,resourceBase-imageBase);
+    store(ntBase+24u+96u+2u*8u+4u,0x47368u);
+    store(resourceBase+12u,0x00010000u);
+    store(resourceBase+16u,16u);
+    store(resourceBase+20u,0x80000020u);
+    store(resourceBase+0x20u+12u,0x00010000u);
+    store(resourceBase+0x20u+16u,1u);
+    store(resourceBase+0x20u+20u,0x80000040u);
+    store(resourceBase+0x40u+12u,0x00010000u);
+    store(resourceBase+0x40u+16u,0x0404u);
+    store(resourceBase+0x40u+20u,0x00000060u);
+    store(resourceBase+0x60u,(fixedInfoAddress-40u)-imageBase);
+    store(resourceBase+0x64u,0x370u);
+    store(fixedInfoAddress,0xFEEF04BDu);
+    store(fixedInfoAddress+8u,0x00010002u);
+    store(fixedInfoAddress+12u,0x00000000u);
+    static const BYTE sigWindowClass[] = {
+        0x4B,0x4F,0x45,0x49,0x5F,0x53,0x41,0x4E,0x39,0x57,0x49,0x4E,0x44,0x4F,0x57,0x00
+    };
+    static const BYTE sigProductName[] = {0x53,0x61,0x6E,0x39,0x57,0x50,0x4B,0x00};
+    static const BYTE sigPersonExp[] = {
+        0x56,0x8B,0x74,0x24,0x08,0x85,0xF6,0x57,0x8B,0xF9,0x7C,0x31,0x83,0xFE,0x09,0x7D
+    };
+    static const BYTE sigSiegeBranch[] = {
+        0x8B,0x44,0x82,0x44,0x83,0xE0,0x02,0x0F,0x85,0xA5,0x00,0x00,0x00,0x6A,0x00,0x8D
+    };
+    static const BYTE sigFriendship[] = {
+        0xBA,0x02,0x00,0x00,0x00,0x6A,0x00,0x52,0x8B,0xC8,0xE8,0xC1,0xAE,0xF4,0xFF,0x8B
+    };
+    static const BYTE sigPicker[] = {
+        0x8B,0x44,0x24,0x18,0x8B,0x4C,0x24,0x14,0x8B,0x54,0x24,0x10,0x50,0x8B,0x44,0x24
+    };
+    storeBytes(0x00614E4Cu,sigWindowClass,sizeof(sigWindowClass));
+    storeBytes(0x0062D1C0u,sigProductName,sizeof(sigProductName));
+    storeBytes(0x0044F100u,sigPersonExp,sizeof(sigPersonExp));
+    storeBytes(0x004BFF40u,sigSiegeBranch,sizeof(sigSiegeBranch));
+    storeBytes(0x00508470u,sigFriendship,sizeof(sigFriendship));
+    storeBytes(0x0057DA10u,sigPicker,sizeof(sigPicker));
 }
 void rebaseTest() {
     Runtime2026 runtime(api());
@@ -283,12 +332,12 @@ void branchTest(bool options, bool alternateTarget=false) {
         check((RuntimeTestAccess2026{runtime}.field<BYTE>(4836)&2)==0,"skill configuration applied");
         check((RuntimeTestAccess2026{runtime}.field<BYTE>(4994)&2)==0,"formation configuration applied");
     }
-    check(load(4733494,2)==(options?59792u:33807u),"2026 disable NPC merge option");
+    check(load(4758309,2)==(options?59792u:33807u),"2026 disable NPC merge option");
     DWORD target=0;RuntimeTestAccess2026{runtime}.dataOut(0x42B5B0,&target,4);
     check(load(target+8,2)==(options?30089u:59011u),"2026 unlimited NPC troop option");
     config.set(1164,options?0:1); config.set(1165,options?0:1);
     runtime.setParameters(config);runtime.modify(ModifyReason2026::ParametersConfirmed);
-    check(load(4733494,2)==(options?33807u:59792u),"live configuration branch switches merge option");
+    check(load(4758309,2)==(options?33807u:59792u),"live configuration branch switches merge option");
     check(load(target+8,2)==(options?59011u:30089u),"live configuration branch switches troop option");
     runtime.modify(ModifyReason2026::GameNotification);runtime.modify(ModifyReason2026::GameDialogClosed);
     check(RuntimeTestAccess2026{runtime}.field<DWORD>(140)==0,"load/new-game/configuration branches report no errors");
@@ -297,16 +346,31 @@ void branchTest(bool options, bool alternateTarget=false) {
     check(releases==1 && closes==1,"undo releases allocation and handle");
     check(RuntimeTestAccess2026{runtime}.field<HANDLE>(112)==nullptr,"undo resets process state");
     check(writes-injected>400,"complete recovered undo path executes");
-    check(load(4733494,2)==0u,"undo restores actual pre-session bytes");
+    check(load(4758309,2)==0u,"undo restores actual pre-session bytes");
     check(runtime.session().journal.entries().empty(),"undo clears recovered journal");
     std::printf("options=%d alternateTarget=%d: %zu writes, %zu reads; undo=%zu writes\n",options,alternateTarget,writes,reads,writes-injected);
 }
 void unsupportedVersionTest() {
-    memory.clear();writes=reads=releases=closes=0;
-    Runtime2026 runtime(api());
-    for(int i=0;i<6;++i) runtime.modify(ModifyReason2026::TimerTick);
-    check(writes==0 && closes==1 && releases==0,"unsupported game version receives no writes");
-    check(RuntimeTestAccess2026{runtime}.field<HANDLE>(112)==nullptr,"unsupported game handle closed");
+    auto assertRejected = [](const std::function<void(Runtime2026&)>& seedCase, const char* label) {
+        memory.clear(); writes=reads=releases=closes=0;
+        Runtime2026 runtime(api());
+        seedCase(runtime);
+        for(int i=0;i<6;++i) runtime.modify(ModifyReason2026::TimerTick);
+        check(writes==0 && closes==1 && releases==0,label);
+        check(RuntimeTestAccess2026{runtime}.field<HANDLE>(112)==nullptr,"unsupported game handle closed");
+        check(runtime.status().kind==RuntimeStatusKind2026::UnsupportedVersion,"unsupported version status set");
+    };
+    assertRejected([](Runtime2026&) {},"blank target memory receives no writes");
+    assertRejected([](Runtime2026& runtime) {
+        version(runtime);
+        const DWORD fixedInfoAddress=RuntimeTestAccess2026{runtime}.field<DWORD>(6444)+RuntimeTestAccess2026{runtime}.field<DWORD>(6448);
+        store(fixedInfoAddress+8u,0x00010000u);
+        store(fixedInfoAddress+12u,0x00010000u);
+    },"PE1 1.0.1.0 version receives no writes");
+    assertRejected([](Runtime2026& runtime) {
+        version(runtime);
+        memory[0x0044F100u]^=1u;
+    },"mismatched PE2 code fingerprint receives no writes");
 }
 void resetBackend() {
     writeCallback = {};
@@ -331,14 +395,14 @@ void dispatchTest() {
     config.set(1164,1); runtime.setParameters(config);
     runtime.modify(ModifyReason2026::GameNotification);
     runtime.modify(ModifyReason2026::GameDialogClosed);
-    check(load(4733494,2)==33807u,"game events do not apply unconfirmed parameter patches");
+    check(load(4758309,2)==33807u,"game events do not apply unconfirmed parameter patches");
     runtime.modify(ModifyReason2026::ParametersConfirmed);
-    check(load(4733494,2)==59792u,"confirmation applies parameter patches");
+    check(load(4758309,2)==59792u,"confirmation applies parameter patches");
     runtime.undo();
     base=0x22000000; version(runtime); initialModify(runtime);
     check(RuntimeTestAccess2026{runtime}.field<DWORD>(96)==base,
         "reconnection installs at the new allocation base");
-    check(load(4733494,2)==59792u,"reconnection reapplies desired parameters");
+    check(load(4758309,2)==59792u,"reconnection reapplies desired parameters");
     runtime.undo();
     check(releases==2 && closes==2,"both connected sessions clean up");
 }
@@ -632,7 +696,7 @@ void liveFailureTest() {
         const auto found=committed.find(pair.first);
         check(pair.second==(found==committed.end()?0:found->second),"live rollback restores previous commit");
     }
-    runtime.modify(ModifyReason2026::ParametersConfirmed);check(load(4733494,2)==59792u,"live retry commits requested configuration");
+    runtime.modify(ModifyReason2026::ParametersConfirmed);check(load(4758309,2)==59792u,"live retry commits requested configuration");
     check(runtime.undo(),"live session undo");
     resetBackend();
 }
@@ -655,8 +719,7 @@ void undoFailureTest(Fault kind) {
 void protectionRegionTest(bool failSecondRegion) {
     resetBackend();
     Runtime2026 runtime(api());version(runtime);
-    const DWORD address=RuntimeTestAccess2026{runtime}.field<DWORD>(7448);
-    RuntimeTestAccess2026{runtime}.field<DWORD>(7448)=address+1; // A page-sized unaligned range spans two regions.
+    constexpr DWORD address=0x00401000u; // PE2 .text range spans multiple 4KB pages.
     protections[address]=PAGE_EXECUTE_READ;
     protections[address+0x1000]=PAGE_READWRITE;
     if(failSecondRegion) { fault=Fault::Query;faultAt=2; }
@@ -679,7 +742,7 @@ void windowChangeTest() {
 void playerForceTest() {
     resetBackend();
     Runtime2026 runtime(api());version(runtime);
-    constexpr DWORD flagAddress=0x1253C38+0x34;
+    constexpr DWORD flagAddress=0x1263C78+0x34;
     store(flagAddress,0x785634A4);
     check(!runtime.togglePlayerForce(0),"player force requires active session");
     initialModify(runtime);
@@ -908,7 +971,7 @@ void personSnapshotTest() {
 }
 void personConfigTest(const char* path) {
     san9::PersonConfig config;
-    check(config.valid() && config.levels.back()==0x3FEAA,"person defaults");
+    check(config.valid() && config.maxExperience==1000 && config.levels.back()==0x3FEAA,"person defaults");
     std::ifstream fixture(path);check(bool(fixture),"person fixture exists");
     check(config.read(fixture).error==san9::PackedReadError::none,"917 person lines load");
     const auto levels=config.encodeLevels();const auto friendships=config.encodeFriendships();
@@ -923,7 +986,7 @@ void personConfigTest(const char* path) {
     };
     for(const auto& invalid:std::vector<std::string>{"", "\n", "12bad\n", "2147483648\n", "-1\n",
         replaceLine(799,"262144"),replaceLine(800,"800"),replaceLine(915,"63963136"),replaceLine(915,"67108864"),
-        replaceLine(916,"1199"),replaceLine(916,"3001"),replaceLine(916,""),output.str()+"1\n"}) {
+        replaceLine(916,"999"),replaceLine(916,"3001"),replaceLine(916,""),output.str()+"1\n"}) {
         std::istringstream bad(invalid);
         check(config.read(bad).error!=san9::PackedReadError::none && config.encodeLevels()==levels
             && config.encodeFriendships()==friendships && config.maxExperience==copy.maxExperience,"invalid person file never partially commits");
@@ -943,11 +1006,14 @@ void personConfigTest(const char* path) {
     check(load(RuntimeTestAccess2026{runtime}.field<DWORD>(4400)+115*6,2)==799 && load(RuntimeTestAccess2026{runtime}.field<DWORD>(4400)+115*6+2,2)==798
         && load(RuntimeTestAccess2026{runtime}.field<DWORD>(4400)+115*6+4,2)==60,"last friendship applied as three words");
     check(load(RuntimeTestAccess2026{runtime}.field<DWORD>(4404),2)==3000,"maximum experience applied as WORD");
-    config.levels[0]=0;config.friendships[0]={1,2,3};config.maxExperience=1200;
+    check(memory[0x5084C0]==0x33 && memory[0x44F124]==0xE8 && memory[0x44F129]==0x90 && memory[0x45035C]==0xE8 && memory[0x450361]==0x90
+        && memory[0x454A45]==0xE8 && memory[0x4507E9]==0xE8,"person friendship, proficiency, charnum, and killer hooks installed");
+    config.levels[0]=0;config.friendships[0]={1,2,3};config.maxExperience=1000;
     runtime.setPersonConfig(config);runtime.modify(ModifyReason2026::ParametersConfirmed);
     check(load(RuntimeTestAccess2026{runtime}.field<DWORD>(3700))==0 && load(RuntimeTestAccess2026{runtime}.field<DWORD>(4400)+4,2)==3
-        && load(RuntimeTestAccess2026{runtime}.field<DWORD>(4404),2)==1200,"confirmed person settings apply on parameter update");
-    check(runtime.undo(),"person settings use journal undo");
+        && load(RuntimeTestAccess2026{runtime}.field<DWORD>(4404),2)==1000,"confirmed person settings apply on parameter update");
+    check(runtime.undo() && memory[0x5084C0]==0 && memory[0x44F124]==0 && memory[0x45035C]==0 && memory[0x454A45]==0 && memory[0x4507E9]==0,
+        "person settings and hooks use journal undo");
     resetBackend();Runtime2026 exiting(api());version(exiting);initialModify(exiting);exiting.setPersonConfig(config);
     processAlive=false;allocated=false;exiting.modify(ModifyReason2026::TimerTick);
     const auto preserved=exiting.personConfig();
@@ -990,13 +1056,13 @@ void formationConfigTest(const char* path) {
         && seeded.entries[0].angle==1,"range initialization retains valid view defaults");
     config.entries[26]={50,50,60,30,50,5,10,8,10000};
     runtime.setFormationConfig(config);
-    const DWORD target=0x1500B70+26*0x88;
+    const DWORD target=0x1510BB0+26*0x88;
     for(DWORD offset:{0x5Cu,0x60u,0x64u,0x68u,0x6Cu,0x70u,0x74u,0x78u}) store(target+offset,0xAABBCCDD);
     RuntimeTestAccess2026{runtime}.field<BYTE>(4994)=2;runtime.modify(ModifyReason2026::ParametersConfirmed);
     check(RuntimeTestAccess2026{runtime}.field<BYTE>(4994)==0,"formation pending consumed");
     for(const auto pair:std::array<std::pair<DWORD,BYTE>,7>{{{0x60,50},{0x64,50},{0x68,60},{0x6C,30},{0x5C,50},{0x70,10},{0x74,8}}})
         check(load(target+pair.first)==(0xAABBCC00u|pair.second),"formation writes one byte and preserves neighbors");
-    check(load(target+0x78)==0xAABB2710 && load(RuntimeTestAccess2026{runtime}.field<DWORD>(5212)+26,1)==5,"expense word and independent range table");
+    check(load(target+0x78)==0xAABB2710 && load(RuntimeTestAccess2026{runtime}.field<DWORD>(5212)+26,1)==5 && memory[0x467598]==0xE8,"expense word, independent range table, and attack range hook");
     RuntimeTestAccess2026{runtime}.field<BYTE>(4994)=3;runtime.modify(ModifyReason2026::ParametersConfirmed);
     check(RuntimeTestAccess2026{runtime}.field<BYTE>(4994)==1,"formation file flag persists");
     check(runtime.undo() && load(target+0x78)==0xAABBCCDD,"formation changes undo through journal");
@@ -1032,7 +1098,7 @@ void skillConfigTest(const char* path) {
     check(rejected && RuntimeTestAccess2026{runtime}.field<int>(san9::ParameterConfig::fields()[0].hostOffset)==beforeParameters,"runtime rejects invalid parameters before any field changes");
     config.entries[0]={100,30,2500};runtime.setSkillConfig(config);RuntimeTestAccess2026{runtime}.field<BYTE>(4836)=2;runtime.modify(ModifyReason2026::ParametersConfirmed);
     check(RuntimeTestAccess2026{runtime}.field<BYTE>(4836)==0,"one-shot skill pending flag consumed");
-    check(load(0x14FDAD0+0x64)==100 && load(0x14FDAD0+0x7C)==30 && load(0x14FDAD0+0x58)==2500,"skill application matches UI limits");
+    check(load(0x150DB10+0x64)==100 && load(0x150DB10+0x7C)==30 && load(0x150DB10+0x58)==2500,"skill application matches UI limits");
     RuntimeTestAccess2026{runtime}.field<BYTE>(4836)=3;runtime.modify(ModifyReason2026::ParametersConfirmed);
     check(RuntimeTestAccess2026{runtime}.field<BYTE>(4836)==1,"file-loaded flag persists after application");
     check(runtime.undo(),"skill edits use session undo");resetBackend();
@@ -1080,12 +1146,21 @@ void cityConfigTest(const char* path) {
     RuntimeTestAccess2026{runtime}.field<DWORD>(4416)=1;initialModify(runtime);
     check(RuntimeTestAccess2026{runtime}.field<DWORD>(4416)==1,"loaded city file does not enable automatic application");
     config.limits[0].durability=20;config.limits[0].income=15;config.limits[0].harvest=15;
+    config.limits[0].peopleHeart=6;
+    store(0x125DB98+0x1C4,1000);
     runtime.setCityConfig(config);RuntimeTestAccess2026{runtime}.field<DWORD>(4412)=1;runtime.modify(ModifyReason2026::ParametersConfirmed);
     check(RuntimeTestAccess2026{runtime}.field<DWORD>(4416)==0,"successful automatic application consumes pending flag");
-    check(load(0x124DB58+0x1C8)==2000 && load(0x124DB58+0x1D4)==1500
-        && load(0x124DB58+0x1D8)==1500,"city application matches UI limits");
+    check(load(0x125DB98+0x1C8)==2000 && load(0x125DB98+0x1D4)==1500
+        && load(0x125DB98+0x1D8)==1500 && load(0x125DB98+0x1C4)==600,"city application matches UI limits and clamps civil heart");
+    check(memory[0x43C170]==0x8B && memory[0x43C1A0]==0x0F && memory[0x48EA09]==0xE8
+        && memory[0x4B1ACF]==0xE8 && memory[0x4C94C8]==0xE8,"city civil heart hooks installed in game memory");
+    check(memory[0x4376E0]==0x56 && memory[0x4376F0]==0x85 && memory[0x43770C]==0x50
+        && memory[0x438A8A]==0xE8 && memory[0x4A5FE6]==0x8B,"city max soldier hooks installed in game memory");
+    check(memory[0x43CCC0]==0xE8 && memory[0x4BC915]==0xE8
+        && memory[RuntimeTestAccess2026{runtime}.field<DWORD>(4828)]==config.relations[0][0]
+        && memory[RuntimeTestAccess2026{runtime}.field<DWORD>(4832)]==config.attackDays[0],"city relations and attack days hooks and tables installed in game memory");
     // A new scenario/save can replace city records after the pending flag was consumed.
-    constexpr DWORD durability=0x124DB58+0x1C8;
+    constexpr DWORD durability=0x125DB98+0x1C8;
     for(auto reason:{ModifyReason2026::GameNotification,ModifyReason2026::GameDialogClosed}) {
         store(durability,600);
         runtime.modify(reason);
@@ -1103,7 +1178,7 @@ void cityConfigTest(const char* path) {
     RuntimeTestAccess2026{runtime}.field<DWORD>(4412)=1;
     runtime.modify(ModifyReason2026::GameNotification);
     check(load(durability)==2000,"reenabling automatic application does not require pending edits");
-    constexpr DWORD merchant=0x124DB58+0x1E0;
+    constexpr DWORD merchant=0x125DB98+0x1E0;
     store(merchant,0x785634A4);
     for(bool enabled:{true,false,true,false}) {
         config.limits[0].flags=static_cast<BYTE>((config.limits[0].flags&~0x80u)|(enabled?0x80u:0));
@@ -1111,7 +1186,7 @@ void cityConfigTest(const char* path) {
         check(load(merchant)==(enabled?0x785634A5u:0x785634A4u),"merchant setting toggles bit zero without changing other bits or adjacent bytes");
     }
     // All 12 x 12 transitions, including "none", must replace the whole selection.
-    constexpr DWORD skillAddress=0x124DB58+0x51;
+    constexpr DWORD skillAddress=0x125DB98+0x51;
     constexpr DWORD skillMask=0x7F800E;
     const auto skillBit=[](unsigned index) -> DWORD { return index==11?0u:1u<<(index<3?index+1:index+12); };
     for(unsigned from=0;from<12;++from) for(unsigned to=0;to<12;++to) {
@@ -1155,7 +1230,7 @@ void lifecycleTest() {
         check(writes==written && !allocated && closes==2,"replacement must pass its own version check");
         version(runtime);initialModify(runtime);
         check(runtime.hasGameSession() && runtime.session().identity.created.dwLowDateTime==2,"replacement receives fresh identity");
-        check(RuntimeTestAccess2026{runtime}.field<DWORD>(96)==base && load(4733494,2)==59792u,"replacement rebased to new allocation and retains latest options");
+        check(RuntimeTestAccess2026{runtime}.field<DWORD>(96)==base && load(4758309,2)==59792u,"replacement rebased to new allocation and retains latest options");
         check(runtime.undo() && closes==3 && releases==1,"replacement owns independent resources");
     }
     resetBackend();
@@ -1221,7 +1296,7 @@ void lifecycleTest() {
 }
 }
 void siegeSelectionTest() {
-    constexpr DWORD site=0x4B87EB;
+    constexpr DWORD site=0x4BFF68;
     for (bool enabled : {false,true}) {
         resetBackend();
         Runtime2026 runtime(api());version(runtime);
@@ -1241,14 +1316,14 @@ void siegeSelectionTest() {
     std::puts("Focused siege-selection option checks passed; fake backend only.");
 }
 void computerWorkTimingTest() {
-    constexpr DWORD reward=0x6574F0, attack=0x6574C0;
+    constexpr DWORD reward=0x667490, attack=0x667460;
     for (bool improve : {false,true}) for (bool skip : {false,true}) {
         resetBackend();
         Runtime2026 runtime(api()); version(runtime);
         memory[reward]=90; memory[reward+1]=30; memory[reward+2]=1;
         memory[attack]=120; memory[attack+1]=0; memory[attack+2]=255;
-        memory[0x657658]=120; // Work code 60 has its own independent delay.
-        if (!improve || skip) runtime.setComputerWorkTiming({improve,skip});
+        memory[0x6675F8]=120; // Work code 60 has its own independent delay.
+        if (improve || skip) runtime.setComputerWorkTiming({improve,skip});
         initialModify(runtime);
         check(load(reward,2)==(improve?60u:0x1E5Au) && load(attack,1)==(skip?0u:120u),
               "computer timing defaults and all startup combinations apply");
@@ -1258,7 +1333,7 @@ void computerWorkTimingTest() {
             check(load(reward,2)==(next.improveRewards?60u:0x1E5Au) &&
                   load(attack,1)==(next.skipAttackStartDelay?0u:120u),
                   "computer timing options switch independently on live confirmation");
-            check(load(reward+2,1)==1 && load(attack+1,2)==0xFF00 && load(0x657658,1)==120,
+            check(load(reward+2,1)==1 && load(attack+1,2)==0xFF00 && load(0x6675F8,1)==120,
                   "timing changes preserve permissions, budgets and other work delays");
         }
         check(runtime.undo() && load(reward,2)==0x1E5A && load(attack,1)==120,
@@ -1270,21 +1345,21 @@ void computerWorkTimingTest() {
     }
     resetBackend();
     Runtime2026 runtime(api()); version(runtime); initialModify(runtime);
-    runtime.setComputerWorkTiming({false,true});
+    runtime.setComputerWorkTiming({true,true});
     std::function<void()> failAfterReward;
     failAfterReward=[&] {
-        if (load(reward,2)==0x1E5A) {
+        if (load(reward,2)==60u) {
             fault=Fault::Write; faultAt=calls[static_cast<size_t>(Fault::Write)]+1;
         } else writeCallback=failAfterReward;
     };
     writeCallback=failAfterReward;
     runtime.modify(ModifyReason2026::ParametersConfirmed);
     check(fired && runtime.session().result==OperationResult2026::RolledBack &&
-          load(reward,2)==60 && load(attack,1)==120,
+          load(reward,2)==0x1E5Au && load(attack,1)==120u,
           "failure between timing writes rolls both choices back to committed state");
     fault=Fault::None;
     runtime.modify(ModifyReason2026::ParametersConfirmed);
-    check(load(reward,2)==0x1E5A && load(attack,1)==0,"timing confirmation succeeds after rollback");
+    check(load(reward,2)==60u && load(attack,1)==0u,"timing confirmation succeeds after rollback");
     check(runtime.undo(),"timing failure cleanup succeeds");
     resetBackend();
     std::puts("Computer work timing startup, live changes, isolation, rollback and reconnection passed.");
@@ -1309,8 +1384,8 @@ void coreBoundaryTest() {
     check(runtime.status().kind == RuntimeStatusKind2026::WaitingForGame, "missing game reported without a UI control");
     present = true;
     version(runtime); initialModify(runtime);
-    check(load(0x43F7E4) == 0x12345678 && load(0x43F7E8) == 0xC001
-        && load(0x43F7EC) == 0xC3C3C3C3, "callback endpoint retains the recovered three-DWORD ABI");
+    check(load(0x43F7E4) == 0x12345678 && load(0x43F7E8) == 0xC001 && load(0x43F7EC) == 0xC3C3C3C3,
+        "callback endpoint retains the recovered three-DWORD ABI");
     check(runtime.status().kind == RuntimeStatusKind2026::Connected && runtime.status().errorCount == 0,
         "connection status is structured");
     check(runtime.isGameMessage(0xC001) && !runtime.isGameMessage(0), "only the registered game message accepted");
@@ -1361,7 +1436,7 @@ void gameSnapshotsTest() {
     version(runtime); initialModify(runtime); runtime.setConfigurationState({});
     const auto writeCount=writes;
     for(DWORD i=0;i<san9::SkillConfig::Count;++i) {
-        const DWORD row=0x14FDAD0+i*0x8C; memory[row+0x64]=17;memory[row+0x7C]=6;
+        const DWORD row=0x150DB10+i*0x8C; memory[row+0x64]=17;memory[row+0x7C]=6;
         store(row+0x58,1234);memory[row+0x10]='S';memory[row+0x11]='K';memory[row+0x12]=0;
     }
     const auto savedSkill=runtime.skillConfig().encode();
@@ -1369,7 +1444,7 @@ void gameSnapshotsTest() {
         && skill.config.entries.back().interval==6 && skill.config.entries.back().proficiency==1234
         && std::strcmp(skill.names[0].data(),"SK")==0, "skill snapshot decodes fields and names");
     check(runtime.skillConfig().encode()==savedSkill, "snapshot import remains an editor draft");
-    memory[0x14FDAD0+38*0x8C+0x64]=255;
+    memory[0x150DB10+38*0x8C+0x64]=255;
     check(runtime.readSkillSnapshot(skill) && skill.invalidRow==38 && skill.config.encode()==savedSkill,
         "invalid final skill row discards all preceding imported rows");
     runtime.setConfigurationState({false,false,true,false,false,false});
@@ -1377,32 +1452,32 @@ void gameSnapshotsTest() {
         "file-loaded skill settings suppress game import");
     runtime.setConfigurationState({});
     san9::FormationConfig savedFormation;for(auto& row:savedFormation.entries)row.range=4;runtime.setFormationConfig(savedFormation);
-    for(DWORD i=0;i<san9::FormationConfig::Count;++i){const DWORD row=0x1500B70+i*0x88;
+    for(DWORD i=0;i<san9::FormationConfig::Count;++i){const DWORD row=0x1510BB0+i*0x88;
         for(DWORD offset:{0x60u,0x64u,0x68u,0x6Cu,0x5Cu})memory[row+offset]=12;
         memory[row+0x70]=2;memory[row+0x74]=3;store(row+0x78,500);memory[row+0x10]='F';memory[row+0x11]=0;}
     FormationSnapshot2026 formation;
     check(runtime.readFormationSnapshot(formation)&&!formation.invalidRow&&formation.config.entries.back().troop==12
         &&formation.config.entries.back().expense==500&&formation.config.entries.back().range==4,"formation snapshot retains companion range");
-    memory[0x1500B70+26*0x88+0x60]=61;
+    memory[0x1510BB0+26*0x88+0x60]=61;
     check(runtime.readFormationSnapshot(formation)&&formation.invalidRow==26&&formation.config.encode()==savedFormation.encode(),"formation import rejects entire invalid draft");
     runtime.setConfigurationState({false,false,false,false,false,true});
     check(runtime.readFormationSnapshot(formation)&&!formation.invalidRow&&formation.config.encode()==savedFormation.encode(),"pending formation settings suppress import");
     runtime.setConfigurationState({});
-    for(DWORD i=0;i<san9::CityConfig::Count;++i){const DWORD row=0x124DB58+i*0x1F0;store(row+0x1C8,700);store(row+0x1D4,900);store(row+0x1D8,1100);memory[row+0x20]='C';memory[row+0x21]=0;}
+    for(DWORD i=0;i<san9::CityConfig::Count;++i){const DWORD row=0x125DB98+i*0x1F0;store(row+0x1C8,700);store(row+0x1D4,900);store(row+0x1D8,1100);memory[row+0x20]='C';memory[row+0x21]=0;}
     const auto savedCity=runtime.cityConfig(); CitySnapshot2026 city;
     check(runtime.readCitySnapshot(city)&&!city.invalidRow&&city.config.limits.back().income==9
         &&city.config.limits.back().harvest==11&&city.config.relations==savedCity.relations,"city snapshot imports only editable game fields");
-    store(0x124DB58+49*0x1F0+0x1D4,999999);
+    store(0x125DB98+49*0x1F0+0x1D4,999999);
     check(runtime.readCitySnapshot(city)&&city.invalidRow==49&&city.config.encodeLimits()==savedCity.encodeLimits(),"city import is atomic");
     for(auto flags:{ConfigurationState2026{true,false,false,false,false,false},ConfigurationState2026{false,true,false,false,false,false}}){runtime.setConfigurationState(flags);check(runtime.readCitySnapshot(city)&&!city.invalidRow&&city.config.encodeLimits()==savedCity.encodeLimits(),"automatic or pending city settings suppress import");}
     san9::PersonSnapshot persons;
-    const DWORD personBase=0x1258EE0;
+    const DWORD personBase=0x1268F20;
     memory[personBase+0x10]='A';memory[personBase+0x11]='B';memory[personBase+0x12]=0;
     memory[personBase+0x15]='C';memory[personBase+0x16]='D';memory[personBase+0x17]=0;
     memory[personBase+0x84]=255;memory[personBase+0x64]=98;
     check(runtime.readPersonSnapshot(persons)&&persons.size()==800&&std::strcmp(persons.at(0).name.data(),"ABCD")==0
         &&persons.at(0).status==10&&persons.at(0).abilities[0]==98,"person bulk snapshot uses bounded model decoding");
-    const DWORD forceBase=0x1253C38;
+    const DWORD forceBase=0x1263C78;
     for(DWORD i=0;i<50*0xD4;++i)memory[forceBase+i]=0;
     auto setForce=[&](unsigned index,BYTE flag,DWORD owner,DWORD leader){const DWORD row=forceBase+index*0xD4;memory[row+0x34]=flag;store(row+0xB8,owner);store(row+0xBC,leader);};
     setForce(0,1,forceBase,personBase);setForce(1,4,forceBase+0xD4,personBase);
@@ -1443,11 +1518,11 @@ void controllerTest(const std::filesystem::path &configurationDirectory) {
           "waiting for a game preserves confirmed child configuration");
     present = true; version(runtime);
     for (int i=0; i<6; ++i) controller.poll();
-    check(controller.hasGameSession() && load(0x14FDAD0+0x64)==91, "initial connection applies disconnected edits");
+    check(controller.hasGameSession() && load(0x150DB10+0x64)==91, "initial connection applies disconnected edits");
     check(!controller.state().runtimeConfiguration.skillPending, "core owns consumption of pending state");
     auto effective = runtime.skillConfig(); effective.entries[0].power = 70;
     runtime.setSkillConfig(effective);
-    memory[0x14FDAD0+0x64] = 255;
+    memory[0x150DB10+0x64] = 255;
     SkillSnapshot2026 snapshot;
     const auto snapshotWrites = writes;
     check(controller.skillSnapshot(snapshot) && snapshot.invalidRow == 0 && snapshot.config.entries[0].power == 70,
@@ -1465,7 +1540,7 @@ void controllerTest(const std::filesystem::path &configurationDirectory) {
           "undo retains desired inputs and rearms the next session");
     version(runtime);
     for (int i=0; i<6; ++i) controller.poll();
-    check(controller.hasGameSession() && load(0x14FDAD0+0x64)==91, "reconnect restores the confirmed input, not derived state");
+    check(controller.hasGameSession() && load(0x150DB10+0x64)==91, "reconnect restores the confirmed input, not derived state");
     auto retriedParameters = controller.configuration().parameters; retriedParameters.set(1164,1);
     check(controller.commitParameters(retriedParameters,true,{}), "parameter confirmation before recoverable failure");
     fault=Fault::Write; faultAt=calls[static_cast<size_t>(Fault::Write)]+3; partialFailure=true;
@@ -1473,7 +1548,7 @@ void controllerTest(const std::filesystem::path &configurationDirectory) {
     check(controller.state().result==OperationResult2026::RolledBack && controller.state().confirmationPending &&
           controller.configuration().parameters.get(1164)==1, "successful rollback does not acknowledge unapplied parameters");
     controller.poll();
-    check(!controller.state().confirmationPending && load(4733494,2)==59792,
+    check(!controller.state().confirmationPending && load(4758309,2)==59792,
           "next poll retries a failed parameter confirmation instead of reporting idle success");
     auto inFlight = controller.configuration().parameters; inFlight.set(1164,0);
     check(controller.commitParameters(inFlight,true,{}), "submit first in-flight parameter revision");
@@ -1483,10 +1558,10 @@ void controllerTest(const std::filesystem::path &configurationDirectory) {
         check(controller.commitParameters(inFlight,true,{}), "new revision accepted during Applying");
     };
     controller.applyConfirmedConfiguration();
-    check(controller.state().inputsQueued && controller.state().confirmationPending && load(4733494,2)==33807,
+    check(controller.state().inputsQueued && controller.state().confirmationPending && load(4758309,2)==33807,
           "committing the older operation cannot acknowledge the newer queued confirmation");
     controller.poll();
-    check(!controller.state().inputsQueued && !controller.state().confirmationPending && load(4733494,2)==59792,
+    check(!controller.state().inputsQueued && !controller.state().confirmationPending && load(4758309,2)==59792,
           "next poll stages and applies the in-flight confirmation");
     check(controller.undo(), "close first controller scenario");
 
@@ -1538,12 +1613,12 @@ void controllerTest(const std::filesystem::path &configurationDirectory) {
           recovery.state().runtimeConfiguration.cityPending && recovery.state().runtimeConfiguration.formationPending,
           "recovery stages latest city and formation confirmations with pending state");
     recovery.poll();
-    check(recovery.hasGameSession() && !recovery.state().confirmationPending && load(4733494,2)==33807 &&
-          load(0x4B87EB,1)==0x85 && load(0x14FDAD0+0x64)==77 &&
-          load(0x6574F0,2)==0x1E5A && load(0x6574C0,1)==0,
+    check(recovery.hasGameSession() && !recovery.state().confirmationPending && load(4758309,2)==33807 &&
+          load(0x4BFF68,1)==0x85 && load(0x150DB10+0x64)==77 &&
+          load(0x667490,2)==0x1E5A && load(0x667460,1)==0,
           "post-recovery retry commits the newest parameters, extension and skill values");
     const auto rangeAddress = RuntimeTestAccess2026{core}.field<DWORD>(san9::injection2026::FormationAttackRangeAddress);
-    check(load(0x124DBAA+386)==1100 && load(rangeAddress,1)==4 &&
+    check(load(0x125DB98+0x1D4)==1100 && load(rangeAddress,1)==4 &&
           !recovery.state().runtimeConfiguration.cityPending && !recovery.state().runtimeConfiguration.formationPending,
           "successful retry applies city and formation changes and consumes their pending state");
     const auto message = runtime.isGameMessage(0xC001); // Earlier closed session must not leak its callback.
@@ -1558,12 +1633,12 @@ void controllerTest(const std::filesystem::path &configurationDirectory) {
           "exit cleanup retains confirmations from the recovery interval");
     processAlive=true; ++processCreated; version(core);
     for (int i=0; i<6; ++i) recovery.poll();
-    check(recovery.hasGameSession() && load(0x14FDAD0+0x64)==77 && load(0x4B87EB,1)==0x85 &&
+    check(recovery.hasGameSession() && load(0x150DB10+0x64)==77 && load(0x4BFF68,1)==0x85 &&
           recovery.configuration().sources.skills==ConfigurationSource::ConfirmedFile &&
-          load(0x6574F0,2)==0x1E5A && load(0x6574C0,1)==0,
+          load(0x667490,2)==0x1E5A && load(0x667460,1)==0,
           "new process receives the newest inputs with their original application policy");
     const auto reconnectedRange = RuntimeTestAccess2026{core}.field<DWORD>(san9::injection2026::FormationAttackRangeAddress);
-    check(load(0x124DBAA+386)==1100 && load(reconnectedRange,1)==4,
+    check(load(0x125DB98+0x1D4)==1100 && load(reconnectedRange,1)==4,
           "new process reapplies queued city and formation confirmations");
     const auto sources = recovery.configuration().sources.skills;
     check(recovery.load(configurationDirectory / "absent", true, false,{}).size()==5 &&

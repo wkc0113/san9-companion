@@ -141,7 +141,7 @@ BOOL ProcessSession2026::protect(HANDLE process, LPVOID address, SIZE_T size, DW
             fail({RuntimeOperation2026::Protect, cursor, limit-cursor, 0, error});
         }
         entry.completed = true;
-        if (first) { *old = entry.protection; first = false; }
+        if (first) { if (old) *old = entry.protection; first = false; }
         cursor = limit;
     }
     return TRUE;

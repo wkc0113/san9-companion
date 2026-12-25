@@ -121,15 +121,13 @@ void Runtime2026::modify(ModifyReason2026 reason) {
             }
         }
     }
-    const bool updateExtension = hasGameSession() && reason==ModifyReason2026::ParametersConfirmed;
+    const bool updateExtension = hasGameSession() && reason == ModifyReason2026::ParametersConfirmed;
     runOperation([&] {
         modifyBranches(reason);
         applyPresentationSpeed();
-        // The recovered patch site is in the initial-connection branch only.
-        // Live confirmation must update it in the same rollback transaction.
         if (updateExtension && process_.state().process) {
             const BYTE instruction = skipDurabilitySiegeSelection_ ? 0x33 : 0x85;
-            writeMemory(process_.state().process, 0x4B87EBu, &instruction, 1, nullptr);
+            writeMemory(process_.state().process, 0x4BFF68u, &instruction, 1, nullptr);
         }
     });
 }
@@ -148,14 +146,14 @@ void Runtime2026::applyComputerWorkTiming() {
     const std::array<BYTE, 2> reward = computerWorkTiming_.improveRewards
         ? std::array<BYTE, 2>{60, 0} : std::array<BYTE, 2>{90, 30};
     const BYTE attackDelay = computerWorkTiming_.skipAttackStartDelay ? 0 : 120;
-    writePatch(0x6574F0u, reward.data(), reward.size()); // Work code 15.
-    writePatch(0x6574C0u, &attackDelay, sizeof(attackDelay)); // Work code 9 only.
+    writePatch(0x667490u, reward.data(), reward.size()); // Work code 15.
+    writePatch(0x667460u, &attackDelay, sizeof(attackDelay)); // Work code 9 only.
 }
 bool Runtime2026::togglePlayerForce(unsigned index) {
     if (index >= 50 || process_.state().phase != SessionPhase2026::Active) return false;
     return runOperation([&] {
         findGameWindow(pointer<char>(0x42EDD4), nullptr);
-        const DWORD address = 0x1253C38 + index * 0xD4 + 0x34;
+        const DWORD address = 0x1263C78 + index * 0xD4 + 0x34;
         BYTE flag = 0;
         readMemory(process_.state().process, address, &flag, 1, nullptr);
         flag ^= 1;
@@ -224,10 +222,27 @@ Runtime2026::Runtime2026(ProcessApi2026 api): process_(api), threadBarrier_(api)
     constexpr DWORD values[] = {0xA31B0,0xA4000,0xA5662,0xA5630,0xA6E00,0xA3CC0,0xA1AE0};
     for (size_t i=0; i<std::size(offsets); ++i) field<DWORD>(offsets[i]) = values[i];
     for (size_t i=0;i<san9::PersonConfig::Count;++i) field<DWORD>(san9::layout2026::PersonLevels+4*i)=0x3FEAA;
-    field<WORD>(san9::layout2026::MaxExperience)=1500;
-    field<DWORD>(san9::injection2026::PersonFriendshipAddress)=0x610740;
-    copyIn(san9::layout2026::PersonFriendships, pointer<BYTE>(0x42DB28), 58*6);
-    std::fill_n(pointer<BYTE>(0x42DC84), 58*6, BYTE{0});
+    field<WORD>(san9::layout2026::MaxExperience)=1000;
+    field<DWORD>(san9::injection2026::PersonFriendshipAddress)=0x620408;
+    static constexpr std::uint16_t VanillaFriendships[58][3] = {
+        {36, 2, 45}, {36, 1, 45}, {2, 1, 45}, {91, 63, 45},
+        {2, 9, 45}, {2, 4, 45}, {2, 23, 45}, {1, 9, 45},
+        {1, 4, 45}, {1, 23, 45}, {9, 4, 45}, {9, 23, 45},
+        {4, 23, 45}, {3, 104, 40}, {36, 538, 40}, {29, 137, 40},
+        {9, 664, 40}, {45, 665, 40}, {10, 11, 40}, {81, 103, 40},
+        {192, 149, 40}, {2, 14, 30}, {36, 45, 30}, {60, 7, 30},
+        {45, 108, 30}, {153, 19, 30}, {153, 161, 30}, {19, 161, 30},
+        {199, 126, 30}, {2, 20, 30}, {22, 63, 20}, {4, 26, 20},
+        {14, 78, 20}, {14, 167, 20}, {78, 167, 20}, {42, 160, 20},
+        {23, 16, 20}, {23, 113, 20}, {7, 6, 20}, {7, 24, 20},
+        {7, 47, 20}, {6, 24, 20}, {6, 47, 20}, {24, 47, 20},
+        {90, 212, 20}, {36, 200, 20}, {18, 194, 20}, {12, 13, 20},
+        {239, 25, 20}, {17, 122, 20}, {9, 502, 20}, {94, 582, 20},
+        {94, 273, 20}, {94, 486, 20}, {582, 273, 20}, {582, 486, 20},
+        {273, 486, 20}, {84, 80, 20},
+    };
+    copyIn(san9::layout2026::PersonFriendships, VanillaFriendships, sizeof(VanillaFriendships));
+    std::fill_n(state_.data() + san9::layout2026::PersonFriendships + sizeof(VanillaFriendships), sizeof(VanillaFriendships), BYTE{0});
     std::fill_n(state_.data()+san9::injection2026::InitialCityMaxSoldier,50,BYTE{50});
     std::fill_n(state_.data()+san9::injection2026::InitialCityMaxPeopleHeart,50,BYTE{10});
     for (DWORD i=0;i<50;++i) global<BYTE>(0x42DAD8+i) += 2;

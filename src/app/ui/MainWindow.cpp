@@ -3,6 +3,7 @@
 #include "RuntimeStatusText.h"
 #include "ConfigFileText.h"
 #include "BuildInfo.h"
+#include <cstdlib>
 namespace app
 {
 class MainWindow final : public ui::Dialog
@@ -109,15 +110,16 @@ int run(bool smoke)
     return 0;
 }
 } // namespace app
-int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR commandLine, int)
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int)
 {
+    const bool smoke = __argc == 2 && __wargv && __wargv[1] && std::wstring(__wargv[1]) == L"--ui-smoke";
     try
     {
-        return app::run(std::wstring(commandLine) == L"--ui-smoke");
+        return app::run(smoke);
     }
     catch (const std::exception &error)
     {
-        if (std::wstring(commandLine) != L"--ui-smoke")
+        if (!smoke)
             ui::fatalError(error.what());
         return 1;
     }

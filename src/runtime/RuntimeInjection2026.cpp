@@ -3421,6 +3421,64 @@ void Runtime2026::applyParameterPatches()
     }
   }
 
+  // 28. Player Auto Domestic Process & Duel Animation Skip (Phase 2E, allocBase + 0xB620..0xB689)
+  {
+    // 28a. NotDisplaySlashEnabled (PE2 0x0050CF34, 2B reversible inline)
+    if (field<DWORD>(san9::injection2026::NotDisplaySlashEnabled) != 0) {
+      static constexpr BYTE kSkipSlashAnim[2] = { 0xEBu, 0x0Au };
+      writePatch((LPVOID)0x50CF34u, kSkipSlashAnim, sizeof(kSkipSlashAnim));
+    } else {
+      static constexpr BYTE kOrigSlashAnim[2] = { 0x55u, 0x50u };
+      writePatch((LPVOID)0x50CF34u, kOrigSlashAnim, sizeof(kOrigSlashAnim));
+    }
+
+    // 28b. PlayerAutoProcessEnabled (PE2 0x0051814C & 0x004C571E, 5B reversible calls)
+    if (const DWORD allocBase = field<DWORD>(san9::layout2026::AllocationBase); allocBase != 0)
+    {
+      const auto writeRelCall = [&](DWORD patchAddress, DWORD targetAddress)
+      {
+        const DWORD rel = targetAddress - (patchAddress + 5u);
+        const BYTE callPatch[5] = {
+          0xE8u,
+          static_cast<BYTE>(rel & 0xFFu),
+          static_cast<BYTE>((rel >> 8u) & 0xFFu),
+          static_cast<BYTE>((rel >> 16u) & 0xFFu),
+          static_cast<BYTE>((rel >> 24u) & 0xFFu)
+        };
+        writePatch((LPVOID)patchAddress, callPatch, sizeof(callPatch));
+      };
+
+      const DWORD playerAutoProcessAddr = allocBase + 0xB620u; // 59B (0xB620..0xB65A)
+      const DWORD autoProcessTaskAddr   = allocBase + 0xB660u; // 42B (0xB660..0xB689)
+
+      static constexpr BYTE codePlayerAutoProcessPe2[59] = {
+        0x8Bu, 0x41u, 0x3Cu, 0x85u, 0xC0u, 0x74u, 0x2Eu, 0x8Bu, 0x40u, 0x08u, 0x85u, 0xC0u,
+        0x74u, 0x27u, 0xF6u, 0x40u, 0x72u, 0x08u, 0x74u, 0x0Eu, 0x80u, 0x60u, 0x72u, 0xF7u,
+        0x80u, 0x48u, 0x34u, 0x01u, 0xC6u, 0x40u, 0x24u, 0x00u, 0xEBu, 0x13u, 0xF6u, 0x40u,
+        0x34u, 0x01u, 0x74u, 0x0Du, 0x80u, 0x48u, 0x72u, 0x08u, 0x80u, 0x60u, 0x34u, 0xFEu,
+        0xC6u, 0x40u, 0x24u, 0x01u, 0xC3u, 0x68u, 0x70u, 0xF5u, 0x46u, 0x00u, 0xC3u
+      };
+      static constexpr BYTE codeAutoProcessTaskPe2[42] = {
+        0x85u, 0xC9u, 0x74u, 0x0Cu, 0xF6u, 0x41u, 0x72u, 0x08u, 0x74u, 0x06u, 0x80u, 0x7Eu,
+        0x44u, 0x00u, 0x74u, 0x06u, 0x68u, 0x30u, 0x00u, 0x44u, 0x00u, 0xC3u, 0xC7u, 0x46u,
+        0x3Cu, 0x0Cu, 0x77u, 0x66u, 0x00u, 0xC6u, 0x46u, 0x40u, 0x07u, 0xC6u, 0x46u, 0x44u,
+        0x02u, 0xC6u, 0x04u, 0x24u, 0x67u, 0xC3u
+      };
+      writePatch((LPVOID)playerAutoProcessAddr, codePlayerAutoProcessPe2, sizeof(codePlayerAutoProcessPe2));
+      writePatch((LPVOID)autoProcessTaskAddr, codeAutoProcessTaskPe2, sizeof(codeAutoProcessTaskPe2));
+
+      if (field<DWORD>(san9::injection2026::PlayerAutoProcessEnabled) != 0) {
+        writeRelCall(0x51814Cu, playerAutoProcessAddr);
+        writeRelCall(0x4C571Eu, autoProcessTaskAddr);
+      } else {
+        static constexpr BYTE kOrigPlayerAutoProcess[5] = { 0xE8u, 0x1Fu, 0x74u, 0xF5u, 0xFFu };
+        static constexpr BYTE kOrigAutoProcessTask[5]   = { 0xE8u, 0x0Du, 0xA9u, 0xF7u, 0xFFu };
+        writePatch((LPVOID)0x51814Cu, kOrigPlayerAutoProcess, sizeof(kOrigPlayerAutoProcess));
+        writePatch((LPVOID)0x4C571Eu, kOrigAutoProcessTask, sizeof(kOrigAutoProcessTask));
+      }
+    }
+  }
+
   // 29. Computer AI reward & attack delay timing
   applyComputerWorkTiming();
 }

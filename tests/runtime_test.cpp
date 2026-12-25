@@ -2615,6 +2615,82 @@ void growthAndCommandParamsTest() {
               "Phase 2D-3 undo restores 0x44F124");
     std::puts("Focused Phase 2D-3 growth/basic-ability/troop-command checks passed; fake backend only.");
 }
+void notificationAndAutoProcessTest() {
+    struct Site {
+        DWORD address;
+        std::vector<BYTE> orig;
+        const char* label;
+    };
+    const std::vector<Site> sites = {
+        {0x56E931u, {0x8Bu, 0xF1u, 0x8Bu, 0x46u, 0x2Cu}, "ChangeInterface"},
+        {0x519FE1u, {0xE8u, 0xDAu, 0x49u, 0xF4u, 0xFFu}, "UpdateEnd1"},
+        {0x56D65Eu, {0xE8u, 0x5Du, 0x13u, 0xEFu, 0xFFu}, "UpdateEnd2"},
+        {0x51814Cu, {0xE8u, 0x1Fu, 0x74u, 0xF5u, 0xFFu}, "PlayerAutoProcess"},
+        {0x4C571Eu, {0xE8u, 0x0Du, 0xA9u, 0xF7u, 0xFFu}, "AutoProcessTask"},
+        {0x50CF34u, {0x55u, 0x50u},                      "NotDisplaySlash"},
+    };
+    resetBackend();
+    Runtime2026 runtime(api()); version(runtime);
+    const HWND endpoint = reinterpret_cast<HWND>(0x12345678);
+    runtime.setCallbackWindow(endpoint);
+    for (const auto& s : sites)
+        for (size_t i = 0; i < s.orig.size(); ++i)
+            memory[s.address + static_cast<DWORD>(i)] = s.orig[i];
+    auto setParams = [&](DWORD autoProc, DWORD skipSlash) {
+        RuntimeTestAccess2026 access{runtime};
+        access.field<DWORD>(san9::injection2026::PlayerAutoProcessEnabled) = autoProc;
+        access.field<DWORD>(san9::injection2026::NotDisplaySlashEnabled) = skipSlash;
+    };
+    auto checkRel = [&](DWORD allocBase, DWORD addr, DWORD caveOff, const char* lbl) {
+        const DWORD rel = (allocBase + caveOff) - (addr + 5u);
+        check(memory[addr] == 0xE8u && load(addr + 1u, 4) == rel, lbl);
+    };
+    // 1. Default / OFF state
+    setParams(0u, 0u);
+    initialModify(runtime);
+    const DWORD allocBase = RuntimeTestAccess2026{runtime}.field<DWORD>(san9::layout2026::AllocationBase);
+    check(load(allocBase + 0xB5A0u) == 0x12345678u &&
+          load(allocBase + 0xB5A4u) == 0xC001u &&
+          load(allocBase + 0xB5A8u) == 0xC3C3C3C3u,
+          "installNotificationBridge writes OwnerWindow/MessageId/CallbackReturnStub at allocBase + 0xB5A0");
+    check(load(allocBase + 0xB5B0u + 0x01u) == allocBase + 0xB5A0u &&
+          load(allocBase + 0xB5D0u + 0x08u) == allocBase + 0xB5B0u &&
+          load(allocBase + 0xB5F0u + 0x13u) == allocBase + 0xB5B0u,
+          "Notification bridge cave fixups");
+    checkRel(allocBase, 0x56E931u, 0xB5D0u, "ChangeInterface hooked to PE2 cave");
+    checkRel(allocBase, 0x519FE1u, 0xB5F0u, "UpdateEnd1 hooked to PE2 cave");
+    checkRel(allocBase, 0x56D65Eu, 0xB5F0u, "UpdateEnd2 hooked to PE2 cave");
+    for (DWORD pe1Addr = 0x43F7A7u; pe1Addr <= 0x43F86Du; ++pe1Addr)
+        check(memory.find(pe1Addr) == memory.end(), "PE1 notification range 0x43F7A7..0x43F86D untouched");
+    for (DWORD pe1Addr = 0x60E7E4u; pe1Addr < 0x60E7F0u; ++pe1Addr)
+        check(memory.find(pe1Addr) == memory.end(), "PE1 notification data 0x60E7E4 untouched");
+    for (size_t idx = 3; idx < sites.size(); ++idx)
+        for (size_t i = 0; i < sites[idx].orig.size(); ++i)
+            check(memory[sites[idx].address + static_cast<DWORD>(i)] == sites[idx].orig[i],
+                  (std::string("Phase 2E default OFF keeps vanilla bytes for ") + sites[idx].label).c_str());
+    // 2. Enable PlayerAutoProcessEnabled & NotDisplaySlashEnabled
+    setParams(1u, 1u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    checkRel(allocBase, 0x51814Cu, 0xB620u, "PlayerAutoProcess hooked ON");
+    checkRel(allocBase, 0x4C571Eu, 0xB660u, "AutoProcessTask hooked ON");
+    check(memory[0x50CF34u] == 0xEBu && memory[0x50CF35u] == 0x0Au, "NotDisplaySlash patched ON (EB 0A)");
+    // 3. Toggle both back OFF
+    setParams(0u, 0u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    for (size_t idx = 3; idx < sites.size(); ++idx)
+        for (size_t i = 0; i < sites[idx].orig.size(); ++i)
+            check(memory[sites[idx].address + static_cast<DWORD>(i)] == sites[idx].orig[i],
+                  (std::string("Phase 2E toggle OFF restores vanilla bytes for ") + sites[idx].label).c_str());
+    // 4. Re-enable both, call runtime.undo(), verify ALL 6 sites restored and allocation released
+    setParams(1u, 1u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    check(runtime.undo() && !allocated, "Phase 2E undo succeeds and releases allocation");
+    for (const auto& s : sites)
+        for (size_t i = 0; i < s.orig.size(); ++i)
+            check(memory[s.address + static_cast<DWORD>(i)] == s.orig[i],
+                  (std::string("Phase 2E undo restores vanilla bytes for ") + s.label).c_str());
+    std::puts("Focused Phase 2E notification-bridge & auto-process/duel-skip checks passed; fake backend only.");
+}
 void computerWorkTimingTest() {
     constexpr DWORD reward=0x667490, attack=0x667460;
     for (bool improve : {false,true}) for (bool skip : {false,true}) {
@@ -3081,7 +3157,7 @@ int main(int argc, char** argv) {
             {"--presentation-speed",presentationSpeedRuntimeTest},
             {"--config-files",configFilesTest},
             {"--journal",journalTest},{"--diagnostics",diagnosticsTest},{"--app-paths",appPathsTest},{"--core-boundary",coreBoundaryTest},{"--game-snapshots",gameSnapshotsTest},
-            {"--siege-selection",siegeSelectionTest},{"--soldier-cultivation",soldierCultivationTest},{"--war-fog-and-npc-merge",warFogAndNpcMergeTest},{"--war-fog-hooks",warFogHooksTest},{"--economy-draft-hooks",economyDraftHooksTest},{"--ai-core-hooks",aiCoreHooksTest},{"--ai-strategy-params",aiStrategyParamsTest},{"--ai-military-params",aiMilitaryParamsTest},{"--ai-allie-baram",aiAllieAndBaramTest},{"--ai-relay-defense",aiRelayAndDefenseTest},{"--combat-durability-captive",combatDurabilityCaptiveTest},{"--killer-system-params",killerSystemParamsTest},{"--growth-and-command",growthAndCommandParamsTest},{"--barbarian-and-draft",barbarianAndDraftTest},{"--fixed-rule-patches",fixedRulePatchesTest},{"--multi-select-hooks",multiSelectHooksTest},{"--bug-fix-hooks",bugFixHooksTest},{"--state-bounds",stateBoundsTest},{"--image-bounds",imageBoundsTest},
+            {"--siege-selection",siegeSelectionTest},{"--soldier-cultivation",soldierCultivationTest},{"--war-fog-and-npc-merge",warFogAndNpcMergeTest},{"--war-fog-hooks",warFogHooksTest},{"--economy-draft-hooks",economyDraftHooksTest},{"--ai-core-hooks",aiCoreHooksTest},{"--ai-strategy-params",aiStrategyParamsTest},{"--ai-military-params",aiMilitaryParamsTest},{"--ai-allie-baram",aiAllieAndBaramTest},{"--ai-relay-defense",aiRelayAndDefenseTest},{"--combat-durability-captive",combatDurabilityCaptiveTest},{"--killer-system-params",killerSystemParamsTest},{"--growth-and-command",growthAndCommandParamsTest},{"--notification-and-auto-process",notificationAndAutoProcessTest},{"--barbarian-and-draft",barbarianAndDraftTest},{"--fixed-rule-patches",fixedRulePatchesTest},{"--multi-select-hooks",multiSelectHooksTest},{"--bug-fix-hooks",bugFixHooksTest},{"--state-bounds",stateBoundsTest},{"--image-bounds",imageBoundsTest},
             {"--computer-work-timing",computerWorkTimingTest},
             {"--game-text",gameTextTest},{"--person-snapshot",personSnapshotTest},
             {"--lifecycle",lifecycleTest}
@@ -3132,7 +3208,7 @@ int main(int argc, char** argv) {
         if(configurationsRequested) {
             presentationSpeedRuntimeTest();
             configFilesTest(); controllerTest(configRoot);
-            coreBoundaryTest();gameSnapshotsTest();appPathsTest();stateBoundsTest();imageBoundsTest();gameTextTest();personSnapshotTest();siegeSelectionTest();soldierCultivationTest();warFogAndNpcMergeTest();warFogHooksTest();economyDraftHooksTest();aiCoreHooksTest();aiStrategyParamsTest();aiMilitaryParamsTest();aiAllieAndBaramTest();aiRelayAndDefenseTest();combatDurabilityCaptiveTest();killerSystemParamsTest();growthAndCommandParamsTest();barbarianAndDraftTest();fixedRulePatchesTest();multiSelectHooksTest();bugFixHooksTest();computerWorkTimingTest();
+            coreBoundaryTest();gameSnapshotsTest();appPathsTest();stateBoundsTest();imageBoundsTest();gameTextTest();personSnapshotTest();siegeSelectionTest();soldierCultivationTest();warFogAndNpcMergeTest();warFogHooksTest();economyDraftHooksTest();aiCoreHooksTest();aiStrategyParamsTest();aiMilitaryParamsTest();aiAllieAndBaramTest();aiRelayAndDefenseTest();combatDurabilityCaptiveTest();killerSystemParamsTest();growthAndCommandParamsTest();notificationAndAutoProcessTest();barbarianAndDraftTest();fixedRulePatchesTest();multiSelectHooksTest();bugFixHooksTest();computerWorkTimingTest();
             for(const auto& entry:configurations) entry.run((configRoot/entry.file).string().c_str());
         }
     } catch(const std::exception& error) {

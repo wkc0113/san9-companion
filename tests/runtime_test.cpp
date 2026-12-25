@@ -2326,6 +2326,295 @@ void aiRelayAndDefenseTest() {
                   (std::string("Phase 2C-3B2B undo restores vanilla bytes for ") + s.label).c_str());
     std::puts("Focused Phase 2C-3B2B AI relay & defense checks passed; fake backend only.");
 }
+void combatDurabilityCaptiveTest() {
+    struct Site {
+        DWORD address;
+        std::vector<BYTE> orig;
+        const char* label;
+    };
+    const std::vector<Site> sites = {
+        {0x50777Bu, {0x14u},                                     "OnePersonKillerProp"},
+        {0x507783u, {0x0Eu},                                     "TwoPersonKillerProp"},
+        {0x50778Bu, {0x0Au},                                     "ThreePersonKillerProp"},
+        {0x507793u, {0x09u},                                     "FourPersonKillerProp"},
+        {0x50779Bu, {0x08u},                                     "FivePersonKillerProp"},
+        {0x4A05F9u, {0xFFu, 0x15u, 0x08u, 0xF3u, 0x60u, 0x00u},  "MinDurabilityZero"},
+        {0x51393Fu, {0xE8u, 0xACu, 0x26u, 0xF4u, 0xFFu},         "LowDurabilityChaos"},
+        {0x46A6DBu, {0x8Bu, 0x85u, 0x90u, 0x00u, 0x00u, 0x00u},  "SetMaxCaptive"},
+        {0x46A9B3u, {0xE8u, 0xF8u, 0x73u, 0xFEu, 0xFFu},         "GetMaxCaptive"},
+        {0x4A1F47u, {0xE8u, 0xD4u, 0xF5u, 0xFFu, 0xFFu},         "LeaderInspire"},
+    };
+    resetBackend();
+    Runtime2026 runtime(api()); version(runtime);
+    for (const auto& s : sites)
+        for (size_t i=0; i<s.orig.size(); ++i)
+            memory[s.address + static_cast<DWORD>(i)] = s.orig[i];
+    auto setParams = [&](DWORD k1, DWORD k2, DWORD k3, DWORD k4, DWORD k5,
+                         DWORD minDur, DWORD lowDur, DWORD maxCap, DWORD leader) {
+        RuntimeTestAccess2026 access{runtime};
+        access.field<DWORD>(san9::injection2026::OnePersonKillerProp) = k1;
+        access.field<DWORD>(san9::injection2026::TwoPersonKillerProp) = k2;
+        access.field<DWORD>(san9::injection2026::ThreePersonKillerProp) = k3;
+        access.field<DWORD>(san9::injection2026::FourPersonKillerProp) = k4;
+        access.field<DWORD>(san9::injection2026::FivePersonKillerProp) = k5;
+        access.field<DWORD>(san9::injection2026::MinDurabilityZeroEnabled) = minDur;
+        access.field<DWORD>(san9::injection2026::LowDurabilityChaosEnabled) = lowDur;
+        access.field<DWORD>(san9::injection2026::MaxCaptiveCoef) = maxCap;
+        access.field<DWORD>(san9::injection2026::LeaderInspireEnabled) = leader;
+    };
+    // 1. Default / vanilla state (MinDurabilityZeroEnabled defaults to 1 = vanilla 0-durability capture)
+    setParams(20u, 14u, 10u, 9u, 8u, 1u, 0u, 10u, 0u);
+    initialModify(runtime);
+    const DWORD allocBase = RuntimeTestAccess2026{runtime}.field<DWORD>(san9::layout2026::AllocationBase);
+    for (const auto& s : sites)
+        for (size_t i=0; i<s.orig.size(); ++i)
+            check(memory[s.address + static_cast<DWORD>(i)] == s.orig[i],
+                  (std::string("Phase 2D-1 default keeps vanilla bytes for ") + s.label).c_str());
+    check(memory[allocBase + 0xAD04u] == 10u, "maxCaptiveCoefAddr default 10");
+    check(memory[allocBase + 0xAD10u + 0x0Du] == 0xFFu, "codeMinDurabilityPe2 uses 32-bit dec dword ptr [esp+4]");
+    check(load(allocBase + 0xAE30u + 0xC4u, 4) == 0x00511680u, "codeLeaderInspirePe2 calls 0x00511680 (Unit*, Unit*, int)");
+    check(load(allocBase + 0xADD0u + 0x12u, 4) == allocBase + 0xAD04u &&
+          load(allocBase + 0xADD0u + 0x28u, 4) == allocBase + 0xAD00u &&
+          load(allocBase + 0xAE10u + 0x06u, 4) == allocBase + 0xAD00u, "Phase 2D-1 captive cave fixups");
+    // 2. Activate all hooks (MinDurabilityZeroEnabled=0 installs clamp-to-1 hook) & custom killer props
+    setParams(25u, 18u, 12u, 11u, 9u, 0u, 1u, 5u, 1u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    check(memory[0x50777Bu] == 25u && memory[0x507783u] == 18u && memory[0x50778Bu] == 12u &&
+          memory[0x507793u] == 11u && memory[0x50779Bu] == 9u, "Custom killer props applied");
+    check(memory[allocBase + 0xAD04u] == 5u, "maxCaptiveCoefAddr updated to 5");
+    auto checkRel = [&](DWORD addr, DWORD caveOff, bool nop6, const char* lbl) {
+        const DWORD rel = (allocBase + caveOff) - (addr + 5u);
+        check(memory[addr] == 0xE8u && load(addr + 1u, 4) == rel, lbl);
+        if (nop6) check(memory[addr + 5u] == 0x90u, lbl);
+    };
+    checkRel(0x4A05F9u, 0xAD10u, true,  "MinDurabilityZero=0 installs clamp-to-1 hook");
+    checkRel(0x51393Fu, 0xAD30u, false, "LowDurabilityChaos hooked ON");
+    checkRel(0x46A6DBu, 0xADD0u, true,  "SetMaxCaptive hooked ON");
+    checkRel(0x46A9B3u, 0xAE10u, false, "GetMaxCaptive hooked ON");
+    checkRel(0x4A1F47u, 0xAE30u, false, "LeaderInspire hooked ON");
+    // 3. Toggle all back to vanilla defaults
+    setParams(20u, 14u, 10u, 9u, 8u, 1u, 0u, 10u, 0u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    for (const auto& s : sites)
+        for (size_t i=0; i<s.orig.size(); ++i)
+            check(memory[s.address + static_cast<DWORD>(i)] == s.orig[i],
+                  (std::string("Phase 2D-1 toggle default restores vanilla bytes for ") + s.label).c_str());
+    // 4. Re-activate hooks and verify runtime.undo() restores all sites + releases 0x10000 allocation
+    setParams(25u, 18u, 12u, 11u, 9u, 0u, 1u, 5u, 1u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    check(runtime.undo(), "Phase 2D-1 undo succeeds");
+    for (const auto& s : sites)
+        for (size_t i=0; i<s.orig.size(); ++i)
+            check(memory[s.address + static_cast<DWORD>(i)] == s.orig[i],
+                  (std::string("Phase 2D-1 undo restores vanilla bytes for ") + s.label).c_str());
+    std::puts("Focused Phase 2D-1 combat/durability/captive/leader checks passed; fake backend only.");
+}
+void killerSystemParamsTest() {
+    struct Site {
+        DWORD address;
+        std::vector<BYTE> orig;
+        const char* label;
+    };
+    const std::vector<Site> sites = {
+        {0x507C57u, {0xBEu, 0x0Au, 0x00u, 0x00u, 0x00u},                                                 "UpdateKillerDamage"},
+        {0x50BC11u, {0xB8u, 0x1Fu, 0x85u, 0xEBu, 0x51u},                                                 "BlockProp"},
+        {0x5077C0u, {0xFFu, 0x15u, 0x08u, 0xF3u, 0x60u, 0x00u},                                          "AbilityKillerProp"},
+        {0x4A173Fu, {0xFFu, 0x15u, 0xF0u, 0xF2u, 0x60u, 0x00u},                                          "FightToKiller"},
+        {0x50ED54u, {0xE8u, 0x27u, 0x49u, 0xF6u, 0xFFu},                                                 "WaterKillerProp"},
+        {0x50AEB5u, {0x39u, 0x44u, 0x24u, 0x1Cu, 0x75u, 0x7Cu},                                          "JudgeKillerLinkage"},
+        {0x50F119u, {0xE8u, 0xF2u, 0xA2u, 0xF2u, 0xFFu},                                                 "SecondKiller"},
+        {0x507DE5u, {0xB9u, 0x01u, 0x00u, 0x00u, 0x00u},                                                 "SecondKillerInterval"},
+        {0x507694u, {0xE8u, 0x37u, 0xF6u, 0xFFu, 0xFFu},                                                 "ClearSecondKiller"},
+        {0x50AC20u, {0x05u, 0xABu, 0x50u, 0x00u},                                                        "AddWaterKillerSwitch"},
+        {0x50C3E7u, {0x83u, 0xF8u, 0x17u, 0x74u, 0x04u},                                                 "EnableWaterKiller"},
+        {0x4C0390u, {0xEDu, 0x74u, 0x07u, 0xBFu, 0x17u, 0x00u, 0x00u, 0x00u,
+                     0xEBu, 0x14u, 0x85u, 0xDBu, 0x74u, 0x07u, 0xBFu, 0x16u},                            "WaterKillerOrder"},
+    };
+    resetBackend();
+    Runtime2026 runtime(api()); version(runtime);
+    for (const auto& s : sites)
+        for (size_t i=0; i<s.orig.size(); ++i)
+            memory[s.address + static_cast<DWORD>(i)] = s.orig[i];
+    auto setParams = [&](DWORD powerCoef, DWORD blockCoef, DWORD ability, DWORD fight, DWORD waterProp,
+                         DWORD weakenLong, DWORD alikeLink, DWORD secondKiller, DWORD addJianyu, DWORD disableJianlan) {
+        RuntimeTestAccess2026 access{runtime};
+        access.field<DWORD>(san9::injection2026::KillerPowerCoef) = powerCoef;
+        access.field<DWORD>(san9::injection2026::BlockPropCoef) = blockCoef;
+        access.field<DWORD>(san9::injection2026::AbilityKillerPropEnabled) = ability;
+        access.field<DWORD>(san9::injection2026::FightKillerPropEnabled) = fight;
+        access.field<DWORD>(san9::injection2026::UpdateWaterKillerPropEnabled) = waterProp;
+        access.field<DWORD>(san9::injection2026::WeakenLongRangeKillerEnabled) = weakenLong;
+        access.field<DWORD>(san9::injection2026::AlikeKillerLinkageEnabled) = alikeLink;
+        access.field<DWORD>(san9::injection2026::SecondKillerEnabled) = secondKiller;
+        access.field<DWORD>(san9::injection2026::AddKillerJianyuEnabled) = addJianyu;
+        access.field<DWORD>(san9::injection2026::DisableKillerJianlanEnabled) = disableJianlan;
+    };
+    auto checkRel = [&](DWORD allocBase, DWORD addr, DWORD caveOff, bool nop6, const char* lbl) {
+        const DWORD rel = (allocBase + caveOff) - (addr + 5u);
+        check(memory[addr] == 0xE8u && load(addr + 1u, 4) == rel, lbl);
+        if (nop6) check(memory[addr + 5u] == 0x90u, lbl);
+    };
+    // 1. Default / OFF state
+    setParams(10u, 5u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u);
+    initialModify(runtime);
+    const DWORD allocBase = RuntimeTestAccess2026{runtime}.field<DWORD>(san9::layout2026::AllocationBase);
+    checkRel(allocBase, 0x50BC11u, 0xAFB0u, false, "BlockProp hooked always-on in default state");
+    check(memory[allocBase + 0xAFB0u + 0x08u] == 30u, "BlockPropCoef=5 -> divisor 30 (0x1E)");
+    for (size_t idx = 0; idx < sites.size(); ++idx) {
+        if (sites[idx].address == 0x50BC11u) continue;
+        for (size_t i = 0; i < sites[idx].orig.size(); ++i)
+            check(memory[sites[idx].address + static_cast<DWORD>(i)] == sites[idx].orig[i],
+                  (std::string("Phase 2D-2 default keeps vanilla bytes for ") + sites[idx].label).c_str());
+    }
+    check(load(allocBase + 0xB430u + 0x06u, 4) == allocBase + 0xB3C0u, "updateKillerDamageAddr +0x06 fixup (soldierCommandKiller)");
+    check(load(allocBase + 0xB430u + 0x11u, 4) == allocBase + 0xAF20u, "updateKillerDamageAddr +0x11 fixup (weakenLongRangeKiller)");
+    check(load(allocBase + 0xB180u + 0x01u, 4) == allocBase + 0xAF14u, "secondKillerAddr +0x01 fixup");
+    check(load(allocBase + 0xB180u + 0x159u, 4) == allocBase + 0xB0F0u, "secondKillerAddr +0x159 fixup");
+    check(load(allocBase + 0xB360u + 0x03u, 4) == allocBase + 0xAF10u, "clearSecondKillerPersonAddr +0x03 fixup");
+    check(memory[allocBase + 0xAF20u] == 0xC3u, "weakenLongRangeKillerAddr[0] == 0xC3 when OFF");
+    check(memory[allocBase + 0xB0C0u + 1u] == 0x00u, "judgeKillerLinkageAddr[1] == 0x00 when OFF");
+    // 2. Enable all 8 bools + custom KillerPowerCoef=7, BlockPropCoef=8 (divisor 24)
+    setParams(7u, 8u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    checkRel(allocBase, 0x507C57u, 0xB430u, false, "UpdateKillerDamage hooked ON");
+    checkRel(allocBase, 0x50BC11u, 0xAFB0u, false, "BlockProp hooked ON");
+    checkRel(allocBase, 0x5077C0u, 0xAFE0u, true,  "AbilityKillerProp hooked ON");
+    checkRel(allocBase, 0x4A173Fu, 0xB040u, true,  "FightToKiller hooked ON");
+    checkRel(allocBase, 0x50ED54u, 0xB060u, false, "WaterKillerProp hooked ON");
+    checkRel(allocBase, 0x50AEB5u, 0xB0C0u, true,  "JudgeKillerLinkage hooked ON");
+    checkRel(allocBase, 0x50F119u, 0xB180u, false, "SecondKiller hooked ON");
+    checkRel(allocBase, 0x507DE5u, 0xB320u, false, "SecondKillerInterval hooked ON");
+    checkRel(allocBase, 0x507694u, 0xB360u, false, "ClearSecondKiller hooked ON");
+    check(load(0x50AC20u, 4) == allocBase + 0xB370u, "AddWaterKiller switch entry patched ON");
+    checkRel(allocBase, 0x50C3E7u, 0xB3B0u, false, "EnableWaterKiller hooked ON");
+    static constexpr BYTE kExpectedSwapWater[16] = {
+        0xDBu, 0x74u, 0x07u, 0xBFu, 0x16u, 0x00u, 0x00u, 0x00u,
+        0xEBu, 0x14u, 0x85u, 0xEDu, 0x74u, 0x07u, 0xBFu, 0x17u
+    };
+    for (size_t i = 0; i < 16u; ++i)
+        check(memory[0x4C0390u + static_cast<DWORD>(i)] == kExpectedSwapWater[i], "WaterKillerOrder swapped ON");
+    check(memory[allocBase + 0xB430u + 0x1Du] == 7u, "KillerPowerCoef=7 immediate");
+    check(memory[allocBase + 0xAF20u] == 0x56u, "weakenLongRangeKillerAddr[0] == 0x56 when ON");
+    check(memory[allocBase + 0xAFB0u + 0x08u] == 24u, "BlockPropCoef=8 -> divisor 24");
+    check(memory[allocBase + 0xB0C0u + 1u] == 0x0Eu, "judgeKillerLinkageAddr[1] == 0x0E when ON");
+    check(memory[allocBase + 0xB3B0u + 4u] == 0x05u, "enableWaterKillerAddr[4] == 0x05 when DisableJianlan ON");
+    check(memory[allocBase + 0xB3B0u + 9u] == 0x01u, "enableWaterKillerAddr[9] == 0x01 when AddJianyu ON");
+    // 3. Toggle all back to defaults
+    setParams(10u, 5u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    for (size_t idx = 0; idx < sites.size(); ++idx) {
+        if (sites[idx].address == 0x50BC11u) continue;
+        for (size_t i = 0; i < sites[idx].orig.size(); ++i)
+            check(memory[sites[idx].address + static_cast<DWORD>(i)] == sites[idx].orig[i],
+                  (std::string("Phase 2D-2 toggle default restores vanilla bytes for ") + sites[idx].label).c_str());
+    }
+    check(memory[allocBase + 0xAFB0u + 0x08u] == 30u, "BlockPropCoef reset to 5 -> divisor 30");
+    // 4. Re-enable all, call runtime.undo(), verify ALL 12 sites restored and allocation released
+    setParams(7u, 8u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    check(runtime.undo() && !allocated, "Phase 2D-2 undo succeeds and releases allocation");
+    for (const auto& s : sites)
+        for (size_t i=0; i<s.orig.size(); ++i)
+            check(memory[s.address + static_cast<DWORD>(i)] == s.orig[i],
+                  (std::string("Phase 2D-2 undo restores vanilla bytes for ") + s.label).c_str());
+    std::puts("Focused Phase 2D-2 killer probability/linkage/damage/water checks passed; fake backend only.");
+}
+void growthAndCommandParamsTest() {
+    struct Site {
+        DWORD address;
+        std::vector<BYTE> orig;
+        const char* label;
+    };
+    const std::vector<Site> sites = {
+        {0x507C57u, {0xBEu, 0x0Au, 0x00u, 0x00u, 0x00u},        "UpdateKillerDamage"},
+        {0x453369u, {0xFFu, 0x15u, 0xF0u, 0xF2u, 0x60u, 0x00u}, "DynamicAddAbility"},
+        {0x40C1EAu, {0xE8u, 0xB1u, 0xC1u, 0xFFu, 0xFFu},        "BasicAbilityCoef"},
+        {0x462686u, {0xFFu, 0x90u, 0xBCu, 0x00u, 0x00u, 0x00u}, "ChangeTroopCommandUnit"},
+        {0x465D57u, {0xFFu, 0x92u, 0xBCu, 0x00u, 0x00u, 0x00u}, "ChangeTroopCommandSiege"},
+        {0x468135u, {0xFFu, 0x90u, 0xBCu, 0x00u, 0x00u, 0x00u}, "ChangeTroopCommandBase"},
+        {0x4F2867u, {0x8Bu, 0x8Eu, 0x08u, 0x07u, 0x00u, 0x00u}, "ChangeTroopCommandPreview"},
+    };
+    const BYTE origAddProf[6] = {0xFFu, 0x15u, 0x0Cu, 0xF3u, 0x60u, 0x00u};
+    resetBackend();
+    Runtime2026 runtime(api()); version(runtime);
+    for (const auto& s : sites)
+        for (size_t i = 0; i < s.orig.size(); ++i)
+            memory[s.address + static_cast<DWORD>(i)] = s.orig[i];
+    for (size_t i = 0; i < sizeof(origAddProf); ++i)
+        memory[0x44F124u + static_cast<DWORD>(i)] = origAddProf[i];
+    auto setParams = [&](DWORD dynProf, DWORD dynAbil, DWORD basicCoef,
+                         DWORD soldierCmd, DWORD soldierSub, DWORD changeCmd) {
+        RuntimeTestAccess2026 access{runtime};
+        access.field<DWORD>(san9::injection2026::KillerPowerCoef) = 10u;
+        access.field<DWORD>(san9::injection2026::WeakenLongRangeKillerEnabled) = 0u;
+        access.field<DWORD>(san9::injection2026::DynamicAddProficiencyEnabled) = dynProf;
+        access.field<DWORD>(san9::injection2026::DynamicAddAbilityEnabled) = dynAbil;
+        access.field<DWORD>(san9::injection2026::BasicAbilityCoef) = basicCoef;
+        access.field<DWORD>(san9::injection2026::SoldierCommandKillerEnabled) = soldierCmd;
+        access.field<DWORD>(san9::injection2026::SoldierSubKillerEnabled) = soldierSub;
+        access.field<DWORD>(san9::injection2026::ChangeTroopCommandEnabled) = changeCmd;
+    };
+    auto checkRel = [&](DWORD allocBase, DWORD addr, DWORD caveOff, bool nop6, const char* lbl) {
+        const DWORD rel = (allocBase + caveOff) - (addr + 5u);
+        check(memory[addr] == 0xE8u && load(addr + 1u, 4) == rel, lbl);
+        if (nop6) check(memory[addr + 5u] == 0x90u, lbl);
+    };
+    // 1. Default / OFF state
+    setParams(0u, 0u, 0u, 0u, 0u, 0u);
+    initialModify(runtime);
+    const DWORD allocBase = RuntimeTestAccess2026{runtime}.field<DWORD>(san9::layout2026::AllocationBase);
+    for (const auto& s : sites)
+        for (size_t i = 0; i < s.orig.size(); ++i)
+            check(memory[s.address + static_cast<DWORD>(i)] == s.orig[i],
+                  (std::string("Phase 2D-3 default keeps vanilla bytes for ") + s.label).c_str());
+    checkRel(allocBase, 0x44F124u, 0x7300u, true, "0x44F124 retains shared PersonExperience hook when DynamicAddProficiency OFF");
+    check(memory[allocBase + 0x7300u] == 0xEBu && memory[allocBase + 0x7301u] == 0x30u,
+          "DynamicAddProficiency gate skips scaling (EB 30) when OFF");
+    check(memory[allocBase + 0xB3C0u + 0x25u] == 0xEBu && memory[allocBase + 0xB3C0u + 0x26u] == 0x02u,
+          "codeSoldierCommandKillerPe2[0x25..0x26] == {0xEB, 0x02} when SoldierSubKiller OFF");
+    check(memory[allocBase + 0xB3C0u + 0x60u] == 0xC8u,
+          "codeSoldierCommandKillerPe2[0x60] == 0xC8 when SoldierCommandKiller OFF");
+    check(memory[allocBase + 0xB500u + 0x0Au] == 0u, "codeTrainBasicAbilityPe2[0x0A] == 0 when BasicAbilityCoef=0");
+    // 2. Enable all 6 parameters
+    setParams(1u, 1u, 5u, 1u, 1u, 1u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    checkRel(allocBase, 0x507C57u, 0xB430u, false, "UpdateKillerDamage hooked when SoldierCommand/SubKiller ON");
+    checkRel(allocBase, 0x44F124u, 0x7300u, true,  "0x44F124 keeps shared PersonExperience hook when DynamicAddProficiency ON");
+    check(memory[allocBase + 0x7300u] == 0x90u && memory[allocBase + 0x7301u] == 0x90u,
+          "DynamicAddProficiency gate enables scaling (90 90) when ON");
+    checkRel(allocBase, 0x453369u, 0xB4A0u, true,  "DynamicAddAbility hooked ON");
+    checkRel(allocBase, 0x40C1EAu, 0xB500u, false, "BasicAbilityCoef hooked ON");
+    checkRel(allocBase, 0x462686u, 0xB530u, true,  "ChangeTroopCommand unit hooked ON");
+    checkRel(allocBase, 0x465D57u, 0xB530u, true,  "ChangeTroopCommand siege hooked ON");
+    checkRel(allocBase, 0x468135u, 0xB550u, true,  "ChangeTroopCommand base hooked ON");
+    checkRel(allocBase, 0x4F2867u, 0xB570u, true,  "ChangeTroopCommand preview hooked ON");
+    check(memory[allocBase + 0xB3C0u + 0x25u] == 0xF7u && memory[allocBase + 0xB3C0u + 0x26u] == 0xF1u,
+          "codeSoldierCommandKillerPe2[0x25..0x26] == {0xF7, 0xF1} when SoldierSubKiller ON");
+    check(memory[allocBase + 0xB3C0u + 0x60u] == 0xC6u,
+          "codeSoldierCommandKillerPe2[0x60] == 0xC6 when SoldierCommandKiller ON");
+    check(memory[allocBase + 0xB500u + 0x0Au] == 15u, "codeTrainBasicAbilityPe2[0x0A] == 15 when BasicAbilityCoef=5");
+    // 3. Toggle all 6 back to defaults (0)
+    setParams(0u, 0u, 0u, 0u, 0u, 0u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    for (const auto& s : sites)
+        for (size_t i = 0; i < s.orig.size(); ++i)
+            check(memory[s.address + static_cast<DWORD>(i)] == s.orig[i],
+                  (std::string("Phase 2D-3 toggle default restores vanilla bytes for ") + s.label).c_str());
+    check(memory[allocBase + 0x7300u] == 0xEBu && memory[allocBase + 0x7301u] == 0x30u,
+          "DynamicAddProficiency gate returns to skip (EB 30) when toggled OFF");
+    // 4. Re-enable all 6, call runtime.undo(), verify all sites restored and allocation released
+    setParams(1u, 1u, 5u, 1u, 1u, 1u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    check(runtime.undo() && !allocated, "Phase 2D-3 undo succeeds and releases allocation");
+    for (const auto& s : sites)
+        for (size_t i = 0; i < s.orig.size(); ++i)
+            check(memory[s.address + static_cast<DWORD>(i)] == s.orig[i],
+                  (std::string("Phase 2D-3 undo restores vanilla bytes for ") + s.label).c_str());
+    for (size_t i = 0; i < sizeof(origAddProf); ++i)
+        check(memory[0x44F124u + static_cast<DWORD>(i)] == origAddProf[i],
+              "Phase 2D-3 undo restores 0x44F124");
+    std::puts("Focused Phase 2D-3 growth/basic-ability/troop-command checks passed; fake backend only.");
+}
 void computerWorkTimingTest() {
     constexpr DWORD reward=0x667490, attack=0x667460;
     for (bool improve : {false,true}) for (bool skip : {false,true}) {
@@ -2792,7 +3081,7 @@ int main(int argc, char** argv) {
             {"--presentation-speed",presentationSpeedRuntimeTest},
             {"--config-files",configFilesTest},
             {"--journal",journalTest},{"--diagnostics",diagnosticsTest},{"--app-paths",appPathsTest},{"--core-boundary",coreBoundaryTest},{"--game-snapshots",gameSnapshotsTest},
-            {"--siege-selection",siegeSelectionTest},{"--soldier-cultivation",soldierCultivationTest},{"--war-fog-and-npc-merge",warFogAndNpcMergeTest},{"--war-fog-hooks",warFogHooksTest},{"--economy-draft-hooks",economyDraftHooksTest},{"--ai-core-hooks",aiCoreHooksTest},{"--ai-strategy-params",aiStrategyParamsTest},{"--ai-military-params",aiMilitaryParamsTest},{"--ai-allie-baram",aiAllieAndBaramTest},{"--ai-relay-defense",aiRelayAndDefenseTest},{"--barbarian-and-draft",barbarianAndDraftTest},{"--fixed-rule-patches",fixedRulePatchesTest},{"--multi-select-hooks",multiSelectHooksTest},{"--bug-fix-hooks",bugFixHooksTest},{"--state-bounds",stateBoundsTest},{"--image-bounds",imageBoundsTest},
+            {"--siege-selection",siegeSelectionTest},{"--soldier-cultivation",soldierCultivationTest},{"--war-fog-and-npc-merge",warFogAndNpcMergeTest},{"--war-fog-hooks",warFogHooksTest},{"--economy-draft-hooks",economyDraftHooksTest},{"--ai-core-hooks",aiCoreHooksTest},{"--ai-strategy-params",aiStrategyParamsTest},{"--ai-military-params",aiMilitaryParamsTest},{"--ai-allie-baram",aiAllieAndBaramTest},{"--ai-relay-defense",aiRelayAndDefenseTest},{"--combat-durability-captive",combatDurabilityCaptiveTest},{"--killer-system-params",killerSystemParamsTest},{"--growth-and-command",growthAndCommandParamsTest},{"--barbarian-and-draft",barbarianAndDraftTest},{"--fixed-rule-patches",fixedRulePatchesTest},{"--multi-select-hooks",multiSelectHooksTest},{"--bug-fix-hooks",bugFixHooksTest},{"--state-bounds",stateBoundsTest},{"--image-bounds",imageBoundsTest},
             {"--computer-work-timing",computerWorkTimingTest},
             {"--game-text",gameTextTest},{"--person-snapshot",personSnapshotTest},
             {"--lifecycle",lifecycleTest}
@@ -2843,7 +3132,7 @@ int main(int argc, char** argv) {
         if(configurationsRequested) {
             presentationSpeedRuntimeTest();
             configFilesTest(); controllerTest(configRoot);
-            coreBoundaryTest();gameSnapshotsTest();appPathsTest();stateBoundsTest();imageBoundsTest();gameTextTest();personSnapshotTest();siegeSelectionTest();soldierCultivationTest();warFogAndNpcMergeTest();warFogHooksTest();economyDraftHooksTest();aiCoreHooksTest();aiStrategyParamsTest();aiMilitaryParamsTest();aiAllieAndBaramTest();aiRelayAndDefenseTest();barbarianAndDraftTest();fixedRulePatchesTest();multiSelectHooksTest();bugFixHooksTest();computerWorkTimingTest();
+            coreBoundaryTest();gameSnapshotsTest();appPathsTest();stateBoundsTest();imageBoundsTest();gameTextTest();personSnapshotTest();siegeSelectionTest();soldierCultivationTest();warFogAndNpcMergeTest();warFogHooksTest();economyDraftHooksTest();aiCoreHooksTest();aiStrategyParamsTest();aiMilitaryParamsTest();aiAllieAndBaramTest();aiRelayAndDefenseTest();combatDurabilityCaptiveTest();killerSystemParamsTest();growthAndCommandParamsTest();barbarianAndDraftTest();fixedRulePatchesTest();multiSelectHooksTest();bugFixHooksTest();computerWorkTimingTest();
             for(const auto& entry:configurations) entry.run((configRoot/entry.file).string().c_str());
         }
     } catch(const std::exception& error) {

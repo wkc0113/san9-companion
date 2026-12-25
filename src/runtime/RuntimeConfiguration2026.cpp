@@ -648,9 +648,13 @@ void Runtime2026::applyPersonConfiguration(ModifyReason2026 reason) {
 
     // 2. PersonExperience (PE2 0x44F124 AddProficiency & 0x45035C AddProficiencyWithBonus).
     // Both sites hold esi=skillId, edi=Person*, [esp+4]=cur, [esp+8]=delta, [esp+0Ch]=1000.
+    // Byte [0..1] is the live DynamicAddProficiencyEnabled gate: 90 90 (ON) / EB 30 (OFF, skips 48B scaling to cmp esi,4).
     if (maxExpAddr != 0) {
         const DWORD expHookAddr = allocBase + 0x7300u;
-        const BYTE codePersonExperiencePe2[100] = {
+        const bool dynProfEnabled = field<DWORD>(264) != 0;
+        const BYTE codePersonExperiencePe2[102] = {
+            dynProfEnabled ? static_cast<BYTE>(0x90u) : static_cast<BYTE>(0xEBu),
+            dynProfEnabled ? static_cast<BYTE>(0x90u) : static_cast<BYTE>(0x30u),
             0x8B, 0x44, 0x24, 0x04,                     // mov eax, [esp+4]
             0x99,                                       // cdq
             0xB9, 0xFA, 0x00, 0x00, 0x00,               // mov ecx, 250

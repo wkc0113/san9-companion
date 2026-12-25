@@ -1771,6 +1771,136 @@ void warFogHooksTest() {
                   (std::string("WarFog undo restores original PE2 bytes for ")+s.label).c_str());
     std::puts("Focused Phase 2B War Fog hook checks passed; fake backend only.");
 }
+void economyDraftHooksTest() {
+    struct HookSite {
+        DWORD address;
+        std::vector<BYTE> orig;
+        DWORD caveOffset; // 0 for direct 1-byte NoOfficialSalary
+        bool togglePopCoef;
+        bool toggleFightSub;
+        const char* label;
+    };
+    const std::vector<HookSite> sites = {
+        {0x44FD2Fu, {0x01u},                                     0u,      false, false, "NoOfficialSalary"},
+        {0x43C2E0u, {0xB8u, 0xD3u, 0x4Du, 0x62u, 0x10u},        0x9A30u, false, false, "Income"},
+        {0x43C382u, {0xB8u, 0xD3u, 0x4Du, 0x62u, 0x10u},        0x9AC0u, false, false, "Harvest"},
+        {0x43D047u, {0xFFu, 0x92u, 0xE8u, 0x00u, 0x00u, 0x00u}, 0x9D80u, true,  false, "CityPopulationCoef1"},
+        {0x43D12Bu, {0xFFu, 0x92u, 0xE8u, 0x00u, 0x00u, 0x00u}, 0x9D80u, true,  false, "CityPopulationCoef2"},
+        {0x43D138u, {0xFFu, 0x15u, 0x2Cu, 0xF3u, 0x60u, 0x00u}, 0x9B60u, false, false, "ShowCityDraft"},
+        {0x485CABu, {0xFFu, 0x92u, 0xE8u, 0x00u, 0x00u, 0x00u}, 0x9D80u, true,  false, "CityPopulationCoef3"},
+        {0x485DBDu, {0xFFu, 0x90u, 0xE8u, 0x00u, 0x00u, 0x00u}, 0x9D80u, true,  false, "CityPopulationCoef4"},
+        {0x485DD0u, {0xE8u, 0x9Bu, 0x62u, 0xFBu, 0xFFu},        0x9BF0u, false, false, "AddCityDraft"},
+        {0x45BDACu, {0xE8u, 0xAFu, 0x52u, 0xFEu, 0xFFu},        0x9CE0u, false, true,  "RobFood"},
+        {0x4A22CAu, {0xB8u, 0x1Fu, 0x85u, 0xEBu, 0x51u},        0x9E00u, false, true,  "FightSubIncome1"},
+        {0x4A22F2u, {0xB8u, 0x1Fu, 0x85u, 0xEBu, 0x51u},        0x9E00u, false, true,  "FightSubIncome2"},
+        {0x4A231Au, {0xB8u, 0x1Fu, 0x85u, 0xEBu, 0x51u},        0x9E00u, false, true,  "FightSubIncome3"},
+        {0x5185E1u, {0xE8u, 0x5Au, 0x6Eu, 0xF5u, 0xFFu},        0x9EC0u, false, true,  "BeforeGo"},
+    };
+    resetBackend();
+    Runtime2026 runtime(api()); version(runtime);
+    for (const auto& s : sites)
+        for (size_t i=0; i<s.orig.size(); ++i)
+            memory[s.address+static_cast<DWORD>(i)] = s.orig[i];
+    auto setEconParams = [&](DWORD m1, DWORD m2, DWORD m3,
+                             DWORD f1, DWORD f2, DWORD f3,
+                             DWORD d1, DWORD d2, DWORD d3,
+                             DWORD addNpc, DWORD notAddDraft, DWORD npcAutoDraft,
+                             DWORD subRobFood, DWORD fightSub, DWORD nullCitySub,
+                             DWORD popCoef, DWORD noSalary) {
+        RuntimeTestAccess2026 access{runtime};
+        access.field<DWORD>(san9::injection2026::MoneyCut1) = m1;
+        access.field<DWORD>(san9::injection2026::MoneyCut2) = m2;
+        access.field<DWORD>(san9::injection2026::MoneyCut3) = m3;
+        access.field<DWORD>(san9::injection2026::FoodCut1) = f1;
+        access.field<DWORD>(san9::injection2026::FoodCut2) = f2;
+        access.field<DWORD>(san9::injection2026::FoodCut3) = f3;
+        access.field<DWORD>(san9::injection2026::DraftCut1) = d1;
+        access.field<DWORD>(san9::injection2026::DraftCut2) = d2;
+        access.field<DWORD>(san9::injection2026::DraftCut3) = d3;
+        access.field<DWORD>(san9::injection2026::AddNpcMoneyFoodEnabled) = addNpc;
+        access.field<DWORD>(san9::injection2026::NotAddDraftEnabled) = notAddDraft;
+        access.field<DWORD>(san9::injection2026::NpcAutoDraftEnabled) = npcAutoDraft;
+        access.field<DWORD>(san9::injection2026::SubRobFoodEnabled) = subRobFood;
+        access.field<DWORD>(san9::injection2026::FightSubIncomeCoef) = fightSub;
+        access.field<DWORD>(san9::injection2026::NullCitySubMunicipalEnabled) = nullCitySub;
+        access.field<DWORD>(san9::injection2026::EnableCityPopulationCoefEnabled) = popCoef;
+        access.field<DWORD>(san9::injection2026::NoOfficialSalary) = noSalary;
+    };
+    setEconParams(10u, 20u, 30u, 11u, 22u, 33u, 12u, 24u, 36u, 1u, 1u, 1u, 1u, 3u, 1u, 1u, 0u);
+    initialModify(runtime);
+    const DWORD allocBase = RuntimeTestAccess2026{runtime}.field<DWORD>(san9::layout2026::AllocationBase);
+    const DWORD econData = allocBase + 0x9900u;
+    const BYTE expectedData[15] = {10u, 20u, 30u, 11u, 22u, 33u, 12u, 24u, 36u, 1u, 1u, 1u, 1u, 3u, 1u};
+    for (DWORD i=0; i<15u; ++i)
+        check(memory[econData + i] == expectedData[i], "Economy data block uploaded");
+    check(memory[0x44FD2Fu] == 0u, "NoOfficialSalary direct patch applied");
+    // Verify key PE2 targets inside all 10 caves
+    check(load(allocBase + 0x9980u + 0x05u, 4) == 0x00440A00u &&
+          load(allocBase + 0x9980u + 0x10u, 4) == 0x00440B60u &&
+          load(allocBase + 0x9980u + 0x1Bu, 4) == 0x00442A50u, "codeGetForceMilitaryPopPe2 targets");
+    check(load(allocBase + 0x99C0u + 0x03u, 4) == 0x00440700u &&
+          load(allocBase + 0x99C0u + 0x16u, 4) == 0x00458070u &&
+          load(allocBase + 0x99C0u + 0x2Fu, 4) == 0x00472710u &&
+          load(allocBase + 0x99C0u + 0x37u, 4) == 0x004735D0u, "codeCheckDraftFoodPe2 targets");
+    check(load(allocBase + 0x9A30u + 0x33u, 4) == 0x00444FD0u, "codeIncomePe2 target");
+    check(load(allocBase + 0x9AC0u + 0x27u, 4) == 0x004458E0u &&
+          load(allocBase + 0x9AC0u + 0x30u, 4) == 0x004452F0u, "codeHarvestPe2 targets");
+    check(load(allocBase + 0x9B60u + 0x03u, 4) == 0x0060F32Cu &&
+          load(allocBase + 0x9B60u + 0x0Du, 4) == allocBase + 0x9B74u &&
+          memory[allocBase + 0x9B60u + 0x1Fu] == 0x3Au &&
+          load(allocBase + 0x9B60u + 0x29u, 4) == allocBase + 0x9980u, "codeShowCityDraftPe2 targets");
+    check(load(allocBase + 0x9BF0u + 0x02u, 4) == allocBase + 0x9B74u &&
+          load(allocBase + 0x9BF0u + 0x51u, 4) == allocBase + 0x99C0u &&
+          load(allocBase + 0x9BF0u + 0x6Bu, 4) == 0x004376E0u, "codeAddCityDraftPe2 targets");
+    check(memory[allocBase + 0x9CE0u + 0x00u] == 0x8Bu &&
+          memory[allocBase + 0x9CE0u + 0x01u] == 0x43u &&
+          memory[allocBase + 0x9CE0u + 0x02u] == 0x74u &&
+          memory[allocBase + 0x9CE0u + 0x05u] == 0x74u &&
+          load(allocBase + 0x9CE0u + 0x0Cu, 4) == 0x00441060u &&
+          load(allocBase + 0x9CE0u + 0x39u, 4) == allocBase + 0x9980u, "codeRobFoodPe2 null-guard & targets");
+    check(memory[allocBase + 0x9D80u + 0x06u] == 0x0Fu &&
+          load(allocBase + 0x9D80u + 0x0Du, 4) == allocBase + 0x9DA4u, "codeCityPopulationCoefPe2 ON");
+    check(load(allocBase + 0x9E00u + 0x17u, 4) == econData + 0x10u &&
+          memory[allocBase + 0x9E00u + 0x22u] == 0xCFu &&
+          load(allocBase + 0x9E00u + 0x45u, 4) == 0x012426DCu, "codeFightSubIncomePe2 targets");
+    check(load(allocBase + 0x9EC0u + 0x05u, 4) == econData + 0x10u &&
+          load(allocBase + 0x9EC0u + 0x18u, 4) == 0x0125DB98u &&
+          load(allocBase + 0x9EC0u + 0x39u, 4) == 0x00438D30u &&
+          load(allocBase + 0x9EC0u + 0x8Du, 4) == 0x0046F440u, "codeBeforeGoEconPe2 targets");
+    // Verify all 13 call hook sites installed
+    for (const auto& s : sites) {
+        if (s.caveOffset == 0u) continue;
+        const DWORD rel = (allocBase + s.caveOffset) - (s.address + 5u);
+        check(memory[s.address] == 0xE8u && load(s.address + 1u, 4) == rel,
+              (std::string("Economy/Draft call hook installed for ") + s.label).c_str());
+        if (s.orig.size() == 6u)
+            check(memory[s.address + 5u] == 0x90u, (std::string("6-byte hook NOP pad for ") + s.label).c_str());
+    }
+    // Live update: toggle popCoef OFF and fightSubCoef = 0; seed cityFightCount and confirm preserved
+    memory[econData + 0x10u + 7u] = 0x05u;
+    setEconParams(40u, 50u, 60u, 41u, 51u, 61u, 42u, 52u, 62u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 1u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    check(memory[econData + 0u] == 40u && memory[econData + 13u] == 0u && memory[0x44FD2Fu] == 1u,
+          "Live parameter update applies new cuts/flags");
+    check(memory[econData + 0x10u + 7u] == 0x05u, "Live update preserves cityFightCount");
+    check(memory[allocBase + 0x9D80u + 0x06u] == 0xC3u, "codeCityPopulationCoefPe2 disabled byte = 0xC3");
+    for (const auto& s : sites) {
+        if (s.togglePopCoef || s.toggleFightSub) {
+            for (size_t i=0; i<s.orig.size(); ++i)
+                check(memory[s.address + static_cast<DWORD>(i)] == s.orig[i],
+                      (std::string("Toggle OFF restores original PE2 bytes for ") + s.label).c_str());
+        }
+    }
+    // Re-enable toggles and verify runtime.undo() restores all 14 sites
+    setEconParams(10u, 20u, 30u, 11u, 22u, 33u, 12u, 24u, 36u, 1u, 1u, 1u, 1u, 2u, 1u, 1u, 0u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    check(runtime.undo(), "Economy/Draft hooks undo succeeds");
+    for (const auto& s : sites)
+        for (size_t i=0; i<s.orig.size(); ++i)
+            check(memory[s.address + static_cast<DWORD>(i)] == s.orig[i],
+                  (std::string("Economy/Draft undo restores original PE2 bytes for ") + s.label).c_str());
+    std::puts("Focused Phase 2C-1 economy/draft hook checks passed; fake backend only.");
+}
 void computerWorkTimingTest() {
     constexpr DWORD reward=0x667490, attack=0x667460;
     for (bool improve : {false,true}) for (bool skip : {false,true}) {
@@ -2237,7 +2367,7 @@ int main(int argc, char** argv) {
             {"--presentation-speed",presentationSpeedRuntimeTest},
             {"--config-files",configFilesTest},
             {"--journal",journalTest},{"--diagnostics",diagnosticsTest},{"--app-paths",appPathsTest},{"--core-boundary",coreBoundaryTest},{"--game-snapshots",gameSnapshotsTest},
-            {"--siege-selection",siegeSelectionTest},{"--soldier-cultivation",soldierCultivationTest},{"--war-fog-and-npc-merge",warFogAndNpcMergeTest},{"--war-fog-hooks",warFogHooksTest},{"--barbarian-and-draft",barbarianAndDraftTest},{"--fixed-rule-patches",fixedRulePatchesTest},{"--multi-select-hooks",multiSelectHooksTest},{"--bug-fix-hooks",bugFixHooksTest},{"--state-bounds",stateBoundsTest},{"--image-bounds",imageBoundsTest},
+            {"--siege-selection",siegeSelectionTest},{"--soldier-cultivation",soldierCultivationTest},{"--war-fog-and-npc-merge",warFogAndNpcMergeTest},{"--war-fog-hooks",warFogHooksTest},{"--economy-draft-hooks",economyDraftHooksTest},{"--barbarian-and-draft",barbarianAndDraftTest},{"--fixed-rule-patches",fixedRulePatchesTest},{"--multi-select-hooks",multiSelectHooksTest},{"--bug-fix-hooks",bugFixHooksTest},{"--state-bounds",stateBoundsTest},{"--image-bounds",imageBoundsTest},
             {"--computer-work-timing",computerWorkTimingTest},
             {"--game-text",gameTextTest},{"--person-snapshot",personSnapshotTest},
             {"--lifecycle",lifecycleTest}
@@ -2288,7 +2418,7 @@ int main(int argc, char** argv) {
         if(configurationsRequested) {
             presentationSpeedRuntimeTest();
             configFilesTest(); controllerTest(configRoot);
-            coreBoundaryTest();gameSnapshotsTest();appPathsTest();stateBoundsTest();imageBoundsTest();gameTextTest();personSnapshotTest();siegeSelectionTest();soldierCultivationTest();warFogAndNpcMergeTest();warFogHooksTest();barbarianAndDraftTest();fixedRulePatchesTest();multiSelectHooksTest();bugFixHooksTest();computerWorkTimingTest();
+            coreBoundaryTest();gameSnapshotsTest();appPathsTest();stateBoundsTest();imageBoundsTest();gameTextTest();personSnapshotTest();siegeSelectionTest();soldierCultivationTest();warFogAndNpcMergeTest();warFogHooksTest();economyDraftHooksTest();barbarianAndDraftTest();fixedRulePatchesTest();multiSelectHooksTest();bugFixHooksTest();computerWorkTimingTest();
             for(const auto& entry:configurations) entry.run((configRoot/entry.file).string().c_str());
         }
     } catch(const std::exception& error) {

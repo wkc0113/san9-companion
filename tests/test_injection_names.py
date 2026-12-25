@@ -29,7 +29,7 @@ class InjectionNamesTests(unittest.TestCase):
                 continue
             arrays[name] = bytes(int(v, 0) for v in re.findall(r'0x[\da-fA-F]+|\b\d+\b', values))
         image = PEImage(PROJECT_ROOT / 'recovery/sample-2026/San9PKHard.exe')
-        objects = json.loads((PROJECT_ROOT / 'recovery/evidence/runtime/objects.json').read_text())
+        objects = json.loads((PROJECT_ROOT / 'recovery/evidence/runtime/objects.json').read_text(encoding='utf-8'))
         addresses = {r['name']: r['va'] for r in objects.values()}
         for old, row in catalog()['symbols'].items():
             expected = arrays[row['legacy']]
@@ -40,7 +40,7 @@ class InjectionNamesTests(unittest.TestCase):
         source = without_comments((PROJECT_ROOT / 'recovery/reference-2019/San9PKHardDlg.cpp').read_text(encoding='gb18030'))
         legacy = [(n, int(v, 0) & 0xFFFFFFFF) for n, v in re.findall(
             r'\b(m_\w+)\((0x[0-9A-Fa-f]+|\d+)\)', source)]
-        ctor = (PROJECT_ROOT / 'recovery/evidence/runtime/sub_408670.c').read_text()
+        ctor = (PROJECT_ROOT / 'recovery/evidence/runtime/sub_408670.c').read_text(encoding='utf-8')
         recovered = {int(o)*4: int(v, 0) & 0xFFFFFFFF for o, v in re.findall(
             r'\*\(this \+ (\d+)\) = (-?\d+|0x[0-9A-Fa-f]+);', ctor)}
         rows = {int(o): r for o, r in catalog()['fields'].items()

@@ -8,8 +8,8 @@ namespace app
 {
 namespace
 {
-const wchar_t *statuses[] = {L"君主",   L"都督",   L"军师", L"一般", L"俘虏", L"在野",
-                             L"未发现", L"未登场", L"死亡", L"NPC",  L"无效"};
+const wchar_t *statuses[] = {L"君主",   L"都督",   L"軍師", L"一般", L"俘虜", L"在野",
+                             L"未發現", L"未登場", L"死亡", L"NPC",  L"無效"};
 template <class Config, class Snapshot> class RowsPage : public ui::Dialog
 {
     friend bool app::smokePages(Controller &);
@@ -46,13 +46,13 @@ template <class Config, class Snapshot> class RowsPage : public ui::Dialog
         bool read = connected && readSnapshot();
         draft = shared;
         if (connected && !read)
-            message(std::wstring(L"读游戏") + title + L"信息失败，仍可编辑已保存的配置。");
+            message(std::wstring(L"讀取遊戲") + title + L"資訊失敗，仍可編輯已儲存的配置。");
         if (read)
         {
             draft = snapshot.config;
             if (snapshot.invalidRow)
                 message(std::wstring(title) + L" " + std::to_wstring(*snapshot.invalidRow) +
-                        L" 的游戏数据超出可编辑范围，保留原配置。");
+                        L" 的遊戲資料超出可編輯範圍，已保留原配置。");
         }
         std::vector<std::wstring> labels;
         labels.reserve(Config::Count);
@@ -82,7 +82,7 @@ template <class Config, class Snapshot> class RowsPage : public ui::Dialog
             return false;
         if (!candidate.valid())
         {
-            message(L"配置超出允许范围。");
+            message(L"配置超出允許範圍。");
             return false;
         }
         draft = candidate;
@@ -153,7 +153,7 @@ class FormationPage final : public RowsPage<san9::FormationConfig, FormationSnap
 
   public:
     explicit FormationPage(Controller &c)
-        : RowsPage(c, c.configuration().formations, IDC_ARRAY_LIST, IDC_SAVE_ARRAY_CONFIG, L"San9PKHardArray.txt", L"阵型")
+        : RowsPage(c, c.configuration().formations, IDC_ARRAY_LIST, IDC_SAVE_ARRAY_CONFIG, L"San9PKHardArray.txt", L"陣型")
     {
     }
 
@@ -211,8 +211,8 @@ class CityPage final : public RowsPage<san9::CityConfig, CitySnapshot2026>
     }
     void extraInitialize() override
     {
-        const wchar_t *skills[] = {L"齐射", L"连射", L"连弩", L"混乱", L"陷阱", L"攻心",
-                                   L"幻术", L"辱骂", L"鼓舞", L"治疗", L"妖术", L"无"};
+        const wchar_t *skills[] = {L"齊射", L"連射", L"連弩", L"混亂", L"陷阱", L"攻心",
+                                   L"幻術", L"辱罵", L"鼓舞", L"治療", L"妖術", L"無"};
         appendItems(IDC_CITY_KILLER, std::vector<std::wstring>(std::begin(skills), std::end(skills)), true);
         check(IDC_CITY_CONFIG_AUTO, app.configuration().cityAutomatic);
     }
@@ -230,7 +230,7 @@ class CityPage final : public RowsPage<san9::CityConfig, CitySnapshot2026>
         if (skill < 0 || skill > 11)
         {
             focus(IDC_CITY_KILLER);
-            message(L"请选择有效都市兵法。");
+            message(L"請選擇有效的都市兵法。");
             return false;
         }
         c.limits[index].flags =
@@ -243,7 +243,7 @@ class CityPage final : public RowsPage<san9::CityConfig, CitySnapshot2026>
         bool automatic = checked(IDC_CITY_CONFIG_AUTO);
         if (!savePreference(L"City", L"AutoApply", automatic))
         {
-            message(L"无法写入程序目录下的 San9PKHardSettings.ini，设置尚未确认。");
+            message(L"無法寫入程式目錄下的 San9PKHardSettings.ini，設定尚未確認。");
             return false;
         }
         return app.commitCities(draft, automatic);
@@ -299,7 +299,7 @@ class PersonPage final : public ui::Dialog
     void initialize() override
     {
         if (app.hasGameSession() && !app.personSnapshot(snapshot))
-            message(L"读游戏武将信息失败，仍可按编号编辑配置。");
+            message(L"讀取遊戲武將資訊失敗，仍可依編號編輯配置。");
         draft = app.configuration().persons;
         std::vector<std::wstring> labels;
         labels.reserve(san9::PersonConfig::Count);
@@ -309,7 +309,7 @@ class PersonPage final : public ui::Dialog
             if (i < snapshot.size())
                 label += ui::gameText(snapshot.at(i).name.data(), snapshot.at(i).name.size());
             else
-                label += L"武将";
+                label += L"武將";
             labels.push_back(label);
         }
         appendItems(IDC_PERSON_LIST, labels);
@@ -330,7 +330,7 @@ class PersonPage final : public ui::Dialog
         if (index < snapshot.size())
         {
             const auto &row = snapshot.at(index);
-            text(IDC_PERSON_NAME, ui::ansiText(row.name.data()));
+            text(IDC_PERSON_NAME, ui::gameText(row.name.data(), row.name.size()));
             text(IDC_PERSON_STATUS, statuses[row.status]);
             for (size_t i = 0; i < 4; ++i)
                 number(abilityIds[i], row.abilities[i]);
@@ -360,7 +360,7 @@ class PersonPage final : public ui::Dialog
             if (level < 0 || level > 3)
             {
                 focus(groups[i]);
-                message(L"请选择每类兵法的等级。");
+                message(L"請選擇每類兵法的等級。");
                 return false;
             }
             value |= std::uint32_t(level) << (2 * i);
@@ -460,7 +460,7 @@ class PersonPage final : public ui::Dialog
             if (query.empty())
                 return;
             next = snapshot.next(index, [&](const san9::PersonInfo &row) {
-                auto value = id == IDC_PERSON_NAME ? ui::ansiText(row.name.data())
+                auto value = id == IDC_PERSON_NAME ? ui::gameText(row.name.data(), row.name.size())
                                                    : std::wstring(statuses[row.status]);
                 return value.find(query) != std::wstring::npos;
             });
@@ -526,19 +526,19 @@ class SettingsPage final : public ui::Dialog
     void initialize() override
     {
         speedText();
-        tooltip(IDC_PRESENTATION_SPEED, L"选择进行阶段的地图与普通动画倍率。暂停、指令阶段及独立事件演出保持原速。");
+        tooltip(IDC_PRESENTATION_SPEED, L"選擇進行階段的地圖與一般動畫倍率。暫停、指令階段及獨立事件演出保持原速。");
         const auto &timing = app.configuration().computerWorkTiming;
         settingsPages({
-            {IDC_SKIP_DURABILITY_SIEGE_SELECTION, L"跳过耐久驱动的攻城阵型优先选择", app.configuration().skipSiegeSelection},
-            {IDC_IMPROVE_COMPUTER_REWARD_TIMING, L"优化电脑褒奖时间", timing.improveRewards},
-            {IDC_SKIP_COMPUTER_ATTACK_START_DELAY, L"电脑出征规划取消开局等待", timing.skipAttackStartDelay}});
+            {IDC_SKIP_DURABILITY_SIEGE_SELECTION, L"跳過耐久驅動的攻城陣型優先選擇", app.configuration().skipSiegeSelection},
+            {IDC_IMPROVE_COMPUTER_REWARD_TIMING, L"優化電腦褒獎時間", timing.improveRewards},
+            {IDC_SKIP_COMPUTER_ATTACK_START_DELAY, L"電腦出征規劃取消開局等待", timing.skipAttackStartDelay}});
         tooltip(IDC_SKIP_DURABILITY_SIEGE_SELECTION,
-                L"跳过原版按城池耐久优先选择攻城阵型的判断，不影响因路径障碍触发的选择。");
-        tooltip(IDC_NPC_ALLIE_ATTACK, L"使多个电脑势力更容易集中进攻玩家的城池。");
+                L"跳過原版依城池耐久優先選擇攻城陣型的判斷，不影響因路徑障礙觸發的選擇。");
+        tooltip(IDC_NPC_ALLIE_ATTACK, L"使多個電腦勢力更容易集中進攻玩家的城池。");
         tooltip(IDC_IMPROVE_COMPUTER_REWARD_TIMING,
-                L"开启：电脑褒奖开局等待初级60天、高级30天，并取消周期窗口；关闭：恢复初级90天、高级45天及30天周期窗口。");
+                L"開啟：電腦褒獎開局等待初級60天、高級30天，並取消週期限制；關閉：恢復初級90天、高級45天及30天週期限制。");
         tooltip(IDC_SKIP_COMPUTER_ATTACK_START_DELAY,
-                L"取消电脑出征规划的开局等待；关闭时初级等待120天、高级60天。实际出征仍须满足兵力、目标等条件。");
+                L"取消電腦出征規劃的開局等待；關閉時初級等待120天、高級60天。實際出征仍須滿足兵力、目標等條件。");
         for (const auto &field : san9::ParameterConfig::fields())
         {
             if (field.mask)
@@ -564,7 +564,7 @@ class SettingsPage final : public ui::Dialog
         if (valid.error != san9::ParameterError::none)
         {
             focus(valid.controlId);
-            message(L"参数范围或分隔点顺序错误。");
+            message(L"參數範圍或分隔點順序錯誤。");
             return false;
         }
         draft = candidate;
@@ -582,7 +582,7 @@ class SettingsPage final : public ui::Dialog
             !savePreference(L"Extensions", L"SkipComputerAttackStartDelay", timing.skipAttackStartDelay))
         {
             settingsPage(1);
-            message(L"无法写入 San9PKHardSettings.ini，设置尚未确认。");
+            message(L"無法寫入 San9PKHardSettings.ini，設定尚未確認。");
             return;
         }
         if (app.commitParameters(draft, skip, timing)) finish(IDOK);
@@ -632,7 +632,7 @@ class SettingsPage final : public ui::Dialog
             {
                 const unsigned next=choice-33000;
                 if (!savePreferenceNumber(L"Presentation",L"Speed",next))
-                    message(L"保存演出倍率失败。");
+                    message(L"儲存演出倍率失敗。");
                 else
                     app.commitPresentationSpeed(next);
                 speedText();
@@ -651,7 +651,7 @@ class SettingsPage final : public ui::Dialog
             auto chosen = popup(id, menu);
             if (chosen >= IDM_PLAYER_FORCE_START && chosen <= IDM_PLAYER_FORCE_END &&
                 !app.toggleForce(chosen - IDM_PLAYER_FORCE_START))
-                message(L"切换玩家势力失败，请查看主窗口的恢复状态。");
+                message(L"切換玩家勢力失敗，請檢視主視窗的復原狀態。");
             break;
         }
         }

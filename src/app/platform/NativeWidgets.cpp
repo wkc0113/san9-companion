@@ -210,7 +210,7 @@ bool Dialog::number(int id, int minimum, int maximum, int &value)
     if (!result || *result < minimum || *result > maximum)
     {
         focus(id);
-        message(L"请输入范围内的完整整数：" + std::to_wstring(minimum) + L"～" + std::to_wstring(maximum));
+        message(L"請輸入範圍內的完整整數：" + std::to_wstring(minimum) + L"～" + std::to_wstring(maximum));
         return false;
     }
     value = *result;
@@ -358,10 +358,10 @@ void Dialog::tooltip(int id, const std::wstring &message)
 bool smokeTooltipUpdates(Dialog &dialog, int id)
 {
     if (!dialog.smoke) return false;
-    dialog.tooltip(id, L"失败详情");
+    dialog.tooltip(id, L"失敗詳情");
     const auto window = dialog.tooltip_;
     const auto count = SendMessageW(window, TTM_GETTOOLCOUNT, 0, 0);
-    const std::wstring details(600, L'测');
+    const std::wstring details(600, L'測');
     for (int index = 0; index < 100; ++index) dialog.tooltip(id, details + std::to_wstring(index));
     TOOLINFOW info{sizeof(info)};
     info.uFlags = TTF_IDISHWND;
@@ -415,7 +415,7 @@ std::optional<std::filesystem::path> Dialog::file(bool save, const wchar_t *name
     dialog.hwndOwner = window_;
     dialog.lpstrFile = path;
     dialog.nMaxFile = 32768;
-    dialog.lpstrFilter = L"配置文本 (*.txt)\0*.txt\0所有文件\0*.*\0\0";
+    dialog.lpstrFilter = L"配置文字檔 (*.txt)\0*.txt\0所有檔案\0*.*\0\0";
     dialog.lpstrDefExt = L"txt";
     dialog.Flags = OFN_NOCHANGEDIR | OFN_HIDEREADONLY | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
     if (save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog))
@@ -475,9 +475,9 @@ void Dialog::settingsPages(const std::vector<MenuItem> &options)
     SendMessageW(tabs_, WM_SETFONT, SendMessageW(window_, WM_GETFONT, 0, 0), TRUE);
     TCITEMW item{};
     item.mask = TCIF_TEXT;
-    item.pszText = const_cast<wchar_t *>(L"原有设置");
+    item.pszText = const_cast<wchar_t *>(L"原有設定");
     TabCtrl_InsertItem(tabs_, 0, &item);
-    item.pszText = const_cast<wchar_t *>(L"扩展设置");
+    item.pszText = const_cast<wchar_t *>(L"擴充設定");
     TabCtrl_InsertItem(tabs_, 1, &item);
     int top = 49;
     for (const auto &item : options)
@@ -585,7 +585,7 @@ INT_PTR CALLBACK Dialog::procedure(HWND window, UINT message, WPARAM first, LPAR
             self->finish(-1);
             return TRUE;
         }
-        MessageBoxW(window, ansiText(error.what()).c_str(), L"操作失败", MB_OK | MB_ICONERROR);
+        MessageBoxW(window, ansiText(error.what()).c_str(), L"操作失敗", MB_OK | MB_ICONERROR);
         if (message == WM_INITDIALOG)
             self->finish(IDCANCEL);
     }
@@ -601,11 +601,12 @@ std::wstring ansiText(const char *value)
     result.pop_back();
     return result;
 }
-std::wstring gameText(char *value, size_t capacity)
+std::wstring gameText(const char *value, size_t capacity)
 {
-    if (san9::simplifyGameText(value, capacity) != san9::TextResult::success)
+    std::wstring result;
+    if (san9::decodeGameText(value, capacity, result) != san9::TextResult::success)
         return L"?";
-    return ansiText(value);
+    return result;
 }
 void fatalError(const char *message)
 {
@@ -615,7 +616,7 @@ void launchGame(Dialog &owner)
 {
     if (FindWindowW(L"KOEI_SAN9WINDOW", nullptr))
     {
-        owner.message(L"39已运行!");
+        owner.message(L"39已執行！");
         return;
     }
     auto path = san9::executableFile(L"San9PK.exe");
@@ -629,6 +630,6 @@ void launchGame(Dialog &owner)
     auto result =
         ShellExecuteW(owner.endpoint(), L"open", path.c_str(), nullptr, path.parent_path().c_str(), SW_SHOW);
     if (reinterpret_cast<INT_PTR>(result) <= 32)
-        owner.message(L"启动39失败，请确认程序放在39的根目录下（San9PK.exe 或 San9WPK.exe）。");
+        owner.message(L"啟動39失敗，請確認程式放在39的根目錄下（San9PK.exe 或 San9WPK.exe）。");
 }
 } // namespace ui

@@ -20,7 +20,7 @@ class MainWindow final : public ui::Dialog
         icon(IDR_MAINFRAME);
         text(IDC_COMMIT_DATE, std::wstring(build_info::CommitDate) + L" 版");
         app.setCallbackWindow(endpoint());
-        tooltip(IDC_STATUS, L"悬停查看运行状态与失败详情。");
+        tooltip(IDC_STATUS, L"游標懸停可檢視執行狀態與失敗詳情。");
         if (!smoke)
         {
             auto errors = app.load(preference(L"City", L"AutoApply", false),
@@ -86,7 +86,7 @@ class MainWindow final : public ui::Dialog
         {
             timer(39,1000);
             refresh();
-            message(L"恢复未完成，修改日志和资源已保留。请再次关闭以重试恢复。");
+            message(L"復原未完成，修改日誌與資源已保留。請再次關閉以重試復原。");
             return;
         }
         finish(IDCANCEL);

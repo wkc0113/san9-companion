@@ -27,7 +27,7 @@
       <AdditionalIncludeDirectories>$(IntDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ResourceCompile>
-      <Culture>0x0804</Culture>
+      <Culture>0x0404</Culture>
       <AdditionalIncludeDirectories>$(ProjectDir)..\assets\ui;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ResourceCompile>
     <Link>

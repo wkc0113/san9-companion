@@ -5,7 +5,14 @@ import re
 import struct
 import sys
 from call_evidence import memory_calls
-from dialog_customizations import control_title, customize_control_layout, dialog_title, extra_controls
+from dialog_customizations import (
+    control_title,
+    customize_control_layout,
+    dialog_font_face,
+    dialog_language,
+    dialog_title,
+    extra_controls,
+)
 
 from pe_image import PEImage, dialog_template
 from res_file import build_resources
@@ -207,7 +214,8 @@ def main():
     editable = ['// Editable reconstruction; raw .bin templates remain the byte authority.',
                 '#pragma code_page(65001)']
     for row in dialogs:
-        _, ident, lang = row['resource']['keys']
+        _, ident, orig_lang = row['resource']['keys']
+        lang = dialog_language(ident, orig_lang)
         d = row['dialog']
         editable += [f'LANGUAGE {lang & 0x3ff}, {lang >> 10}',
                      f'{ident} DIALOGEX ' + ', '.join(map(str,d['rect'])),
@@ -217,7 +225,8 @@ def main():
         if d['window_class']: editable += ['CLASS ' + quoted(d['window_class'])]
         if 'font' in d:
             f=d['font']
-            editable += [f'FONT {f["point_size"]}, {quoted(f["face"])}, '
+            face=dialog_font_face(ident, f['face'])
+            editable += [f'FONT {f["point_size"]}, {quoted(face)}, '
                          f'{f.get("weight",400)}, {f.get("italic",0)}, {f.get("charset",1)}']
         editable += ['BEGIN']
         controls = list(d['controls'])

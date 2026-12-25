@@ -75,9 +75,12 @@ class StaticRecoveryTests(unittest.TestCase):
         cls.pe = PEImage(PROJECT_ROOT / 'recovery/sample-2026/San9PKHard.exe')
 
     def test_city_auto_apply_caption(self):
-        from dialog_customizations import control_title
-        self.assertEqual(control_title(133, 1133, "自动同步配置信息"), "自动应用都市配置")
+        from dialog_customizations import control_title, dialog_font_face, dialog_language, dialog_title
+        self.assertEqual(control_title(133, 1133, "自动同步配置信息"), "自動套用都市配置")
         self.assertEqual(control_title(132, 1133, "unchanged"), "unchanged")
+        self.assertEqual(dialog_title(102, "高难度优化伴侣><"), "三國志9優化伴侶")
+        self.assertEqual(dialog_language(102, 2052), 1028)
+        self.assertEqual(dialog_font_face(102, "宋体"), "新細明體")
         with self.assertRaises(AssertionError):
             control_title(133, 1133, "unexpected source")
 

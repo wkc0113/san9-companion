@@ -426,7 +426,7 @@ void diagnosticsTest() {
             "recovery failure is recorded independently with its own API error");
         const auto text=app::statusDetails(failed);
         check(text.find(L"0x00600000")!=std::wstring::npos && text.find(L"4/8")!=std::wstring::npos
-            && text.find(L"恢复失败")!=std::wstring::npos,
+            && text.find(L"復原失敗")!=std::wstring::npos,
             "presentation exposes address, short transfer and recovery cause");
         check(app::statusText(failed).find(L"0x00600000")==std::wstring::npos,
             "narrow status control keeps a summary while hover details retain diagnostics");
@@ -916,7 +916,24 @@ void gameTextTest() {
     check(san9::simplifyGameText(smallBuffer,sizeof(smallBuffer),expanded)==TextResult::insufficientCapacity && std::strcmp(smallBuffer,"A")==0,"expanded conversion does not truncate");
     san9::TextApi lossy;lossy.encode=substitutingEncode;
     check(san9::simplifyGameText(smallBuffer,sizeof(smallBuffer),lossy)==TextResult::unrepresentable && std::strcmp(smallBuffer,"A")==0,"default-character substitution is explicit failure");
-    std::puts("Game text encoding, capacity and six API failure checks passed.");
+    // Big5 + Koei San9 F_Font.s9 custom gaiji decoding to UTF-16.
+    auto checkDecode=[](std::initializer_list<unsigned char> raw,const std::wstring& expected,const char* label) {
+        std::vector<char> buf;for (auto b:raw) buf.push_back(static_cast<char>(b));buf.push_back(0);
+        std::wstring actual=L"sentinel";
+        check(san9::decodeGameText(buf.data(),buf.size(),actual)==TextResult::success && actual==expected,label);
+    };
+    checkDecode({0xA4,0xD5,0xFA,0x40},L"\u5B54\u4F37","decodeGameText maps FA40 (Kong Zhou)");
+    checkDecode({0xA5,0x71,0xB0,0xA8,0xFA,0x40},L"\u53F8\u99AC\u4F37","decodeGameText maps FA40 (Sima Zhou)");
+    checkDecode({0xBC,0x42,0xFA,0x41},L"\u5289\u749D","decodeGameText maps FA41 (Liu Gui)");
+    checkDecode({0xFA,0x42,0xC0,0x48},L"\u5BD7\u96A8","decodeGameText maps FA42 at leading position (Ning Sui)");
+    checkDecode({0xAE,0x5D,0xFA,0x44},std::wstring{L'\x5B6B',L'\xD864',L'\xDD66'},"decodeGameText maps FA44 surrogate pair (Sun Wan)");
+    checkDecode({0xA6,0xB6,0xFA,0x45},L"\u6731\u5101","decodeGameText maps FA45 (Zhu Jun)");
+    checkDecode({0xB9,0x51,0xA4,0xA6},L"\u9112\u4E39","decodeGameText decodes standard Big5 Zou Dan");
+    checkDecode({0xC1,0xFA,0xA5,0xC8},L"\u97D3\u7384","decodeGameText does not confuse trail byte 0xFA in Han Xuan");
+    checkDecode({0xB0,0x4B,0xEF,0xFA},L"\u8881\u71FF","decodeGameText does not confuse trail byte 0xFA in Yuan Yao");
+    std::wstring retained=L"keep";
+    check(san9::decodeGameText(invalid,sizeof(invalid),retained)==TextResult::decodeFailed && retained==L"keep","decodeGameText preserves output on incomplete DBCS");
+    std::puts("Game text encoding, capacity, Koei gaiji decoding and six API failure checks passed.");
 }
 void personSnapshotTest() {
     san9::PersonSnapshot snapshot;

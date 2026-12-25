@@ -104,7 +104,7 @@ class Dialog
     std::map<int, std::wstring> tooltipText_;
     bool modal_ = false;
 };
-std::wstring gameText(char *value, size_t capacity);
+std::wstring gameText(const char *value, size_t capacity);
 bool smokeTooltipUpdates(Dialog &dialog, int id);
 bool smokeListItems(Dialog &dialog, int id, const std::vector<std::wstring> &expected);
 std::wstring ansiText(const char *value);

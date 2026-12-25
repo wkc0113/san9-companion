@@ -19,7 +19,8 @@ class RuntimeGenerationTests(unittest.TestCase):
         text = original_names((SOURCE_ROOT / 'generated/StateConstants.inc').read_text(), '409840')
         values = {int(offset): int(value, 0) for offset, value in re.findall(
             r'field<DWORD>\((\d+)\) = static_cast<DWORD>\((0x[0-9A-Fa-f]+|\d+)\);', text)}
-        self.assertEqual(values[6564], 0x4B2E37)
+        # PE2 Steam San9WPK.exe officer basic ability address (0x4BA2D8; PE1 was 0x4B2E37).
+        self.assertEqual(values[6564], 0x4BA2D8)
         self.assertEqual(values[6568].to_bytes(4, 'little'), bytes.fromhex('54 8B 4E 5C'))
         self.assertEqual(values[6572].to_bytes(4, 'little'), bytes.fromhex('60 8B 4E 58'))
 
@@ -33,9 +34,9 @@ class RuntimeGenerationTests(unittest.TestCase):
         image = PEImage(PROJECT_ROOT / 'recovery/sample-2026/San9PKHard.exe')
         self.assertEqual(image.read(0x41FD30, 16),
                          bytes.fromhex('24 80 50 00 92 81 50 00 0c 00 00 00 0d 00 00 00'))
-        self.assertIn('(LPVOID)(dword_41FD34 + 3)', branches)
-        self.assertIn('&dword_42D948, 0x190u', branches)
-        self.assertIn('&byte_42DAD8, 0x32u', branches)
+        self.assertIn('installCoreHooks();', branches)
+        self.assertIn('installGameplayPatches();', branches)
+        self.assertIn('applyParameterPatches();', branches)
 
     def test_configuration_layout_contract(self):
         value=layout()

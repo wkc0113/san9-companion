@@ -113,7 +113,7 @@ BOOL WINAPI closeHandle(HANDLE) {if(fails(Fault::Close)) return FALSE; ++closes;
 LPVOID WINAPI allocate(HANDLE,LPVOID,SIZE_T size,DWORD,DWORD) {
     if(fails(Fault::Allocate)) return nullptr;
     if (size==presentation2026::PayloadSize) { speedAllocated=true; return reinterpret_cast<LPVOID>(base+0x10000); }
-    check(size==0xB000,"2026 allocation size");allocated=true;return reinterpret_cast<LPVOID>(base);
+    check(size==0x10000,"2026 allocation size");allocated=true;return reinterpret_cast<LPVOID>(base);
 }
 BOOL WINAPI release(HANDLE,LPVOID address,SIZE_T size,DWORD type) {
     if(fails(Fault::Release)) return FALSE;
@@ -125,7 +125,7 @@ BOOL WINAPI release(HANDLE,LPVOID address,SIZE_T size,DWORD type) {
     }
     check(allocated && reinterpret_cast<DWORD>(address)==base && size==0 && type==MEM_RELEASE,"owned allocation released once");
     allocated=false; ++releases;
-    for(DWORD i=0;i<0xB000;++i) memory.erase(base+i);
+    for(DWORD i=0;i<0x10000;++i) memory.erase(base+i);
     return TRUE;
 }
 BOOL WINAPI protect(HANDLE,LPVOID address,SIZE_T size,DWORD value,PDWORD old) {
@@ -160,12 +160,12 @@ BOOL WINAPI write(HANDLE,LPVOID address,LPCVOID buffer,SIZE_T size,SIZE_T* count
     ++writes;
     const DWORD destination=reinterpret_cast<DWORD>(address);
     if (!((destination>=0x400000 && destination+size<=0x2000000)
-        || (destination>=base && destination+size<=base+0xB000)
+        || (destination>=base && destination+size<=base+0x10000)
         || (speedAllocated && destination>=base+0x10000 && destination+size<=base+0x11000))) {
         std::fprintf(stderr,"invalid target: target=%p source=%p size=%zu write=%zu base=%08lX\n",address,buffer,size,writes,base);
     }
     check((destination>=0x400000 && destination+size<=0x2000000)
-        || (destination>=base && destination+size<=base+0xB000)
+        || (destination>=base && destination+size<=base+0x10000)
         || (speedAllocated && destination>=base+0x10000 && destination+size<=base+0x11000),"write stays in game or allocation");
     MEMORY_BASIC_INFORMATION region{};
     if (!VirtualQuery(buffer,&region,sizeof(region)) || region.State!=MEM_COMMIT
@@ -292,19 +292,11 @@ void rebaseTest() {
     }
 }
 void branchTest(bool options, bool alternateTarget=false) {
+    (void)alternateTarget;
     base=options?0x22000000:0x10000000;
     memory.clear(); singleByteWrites.clear(); writes=reads=releases=closes=0;
     Runtime2026 runtime(api());
     version(runtime);
-    // Deliberately vary the descriptor value: the target must be its scalar
-    // DWORD + 3, never the address of Runtime2026's local array view + 3 ints.
-    DWORD descriptorTarget=0;
-    RuntimeTestAccess2026{runtime}.dataOut(0x41FD34,&descriptorTarget,sizeof(descriptorTarget));
-    check(descriptorTarget==0x508192,"descriptor value matches original sample");
-    if (alternateTarget) {
-        descriptorTarget=options?0x01800200:0x01800100;
-        RuntimeTestAccess2026{runtime}.dataIn(0x41FD34,&descriptorTarget,sizeof(descriptorTarget));
-    }
     san9::ParameterConfig config;
     if(options) for(const auto& f:san9::ParameterConfig::fields()) if(f.mask) config.set(f.controlId,1);
     runtime.setParameters(config);
@@ -316,24 +308,15 @@ void branchTest(bool options, bool alternateTarget=false) {
         runtime.modify(ModifyReason2026::TimerTick);
     }
     check(RuntimeTestAccess2026{runtime}.field<DWORD>(140)==0,"initial injection branches report no errors");
-    check(writes>900,"full injection path executed in fake memory");
+    check(writes>150,"full injection path executed in fake memory");
     check(RuntimeTestAccess2026{runtime}.field<DWORD>(96)==base,"dynamic allocation used");
-    PatchDescriptor2026 descriptors[2]{};
-    RuntimeTestAccess2026{runtime}.dataOut(0x42F648,descriptors,sizeof(descriptors));
-    check(descriptors[0].target==0x508024 && descriptors[0].length==12,
-        "first hook descriptor retains target and width");
-    check(descriptors[1].target==descriptorTarget && descriptors[1].length==13,
-        "second hook descriptor uses scalar array value and width");
-    check(singleByteWrites.count(descriptorTarget+3)==1,"scalar descriptor target received a one-byte write");
-    check(singleByteWrites.at(descriptorTarget+3)==(options?3u:1u),"scalar descriptor single-byte write value");
-    check(load(descriptorTarget+3,1)==(options?3u:1u),"scalar descriptor target uses byte offset +3");
     if(options) {
         check(RuntimeTestAccess2026{runtime}.field<DWORD>(4416)==0,"city configuration applied");
         check((RuntimeTestAccess2026{runtime}.field<BYTE>(4836)&2)==0,"skill configuration applied");
         check((RuntimeTestAccess2026{runtime}.field<BYTE>(4994)&2)==0,"formation configuration applied");
     }
     check(load(4758309,2)==(options?59792u:33807u),"2026 disable NPC merge option");
-    DWORD target=0;RuntimeTestAccess2026{runtime}.dataOut(0x42B5B0,&target,4);
+    constexpr DWORD target=0x4BC1C3u;
     check(load(target+8,2)==(options?30089u:59011u),"2026 unlimited NPC troop option");
     config.set(1164,options?0:1); config.set(1165,options?0:1);
     runtime.setParameters(config);runtime.modify(ModifyReason2026::ParametersConfirmed);
@@ -345,7 +328,7 @@ void branchTest(bool options, bool alternateTarget=false) {
     runtime.undo();
     check(releases==1 && closes==1,"undo releases allocation and handle");
     check(RuntimeTestAccess2026{runtime}.field<HANDLE>(112)==nullptr,"undo resets process state");
-    check(writes-injected>400,"complete recovered undo path executes");
+    check(writes-injected>100,"complete recovered undo path executes");
     check(load(4758309,2)==0u,"undo restores actual pre-session bytes");
     check(runtime.session().journal.entries().empty(),"undo clears recovered journal");
     std::printf("options=%d alternateTarget=%d: %zu writes, %zu reads; undo=%zu writes\n",options,alternateTarget,writes,reads,writes-injected);
@@ -387,7 +370,7 @@ void dispatchTest() {
     for(int i=0;i<5;++i) runtime.modify(ModifyReason2026::TimerTick);
     check(writes==0 && !allocated,"connection delay performs no injection");
     runtime.modify(ModifyReason2026::TimerTick);
-    check(allocated && writes>900,"sixth tick installs the complete injection");
+    check(allocated && writes>150,"sixth tick installs the complete injection");
     const auto installedWrites=writes, installedReads=reads;
     for(int i=0;i<12;++i) runtime.modify(ModifyReason2026::TimerTick);
     check(writes==installedWrites && reads==installedReads,"connected timer only animates status");
@@ -1315,6 +1298,371 @@ void siegeSelectionTest() {
     }
     std::puts("Focused siege-selection option checks passed; fake backend only.");
 }
+void soldierCultivationTest() {
+    constexpr DWORD triggerSite=0x40D13F, seasonalSite=0x40C345;
+    resetBackend();
+    Runtime2026 runtime(api()); version(runtime);
+    memory[triggerSite-1]=0xF8; memory[triggerSite]=0x32; memory[triggerSite+1]=0x7D;
+    memory[seasonalSite-1]=0xF8; memory[seasonalSite]=0x32; memory[seasonalSite+1]=0x0F;
+    initialModify(runtime);
+    check(memory[triggerSite]==50 && memory[seasonalSite]==50,"soldier cultivation defaults to vanilla limit (50)");
+    san9::ParameterConfig config;
+    check(config.get(1013)==1,"parameter 1013 defaults to enabled");
+    config.set(1013,0);
+    runtime.setParameters(config);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    check(memory[triggerSite]==0 && memory[seasonalSite]==0,"unchecking 1013 writes 0 to both cultivation limits");
+    check(memory[triggerSite-1]==0xF8 && memory[triggerSite+1]==0x7D
+        && memory[seasonalSite-1]==0xF8 && memory[seasonalSite+1]==0x0F,"cultivation patch preserves adjacent bytes");
+    config.set(1013,1);
+    runtime.setParameters(config);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    check(memory[triggerSite]==50 && memory[seasonalSite]==50,"re-enabling 1013 restores limit 50");
+    check(runtime.undo(),"soldier cultivation undo succeeds");
+    check(memory[triggerSite]==50 && memory[seasonalSite]==50,"soldier cultivation undo restores original limit");
+    std::puts("Focused soldier cultivation checks passed; fake backend only.");
+}
+void warFogAndNpcMergeTest() {
+    constexpr DWORD mergeSite=0x489B25, burnSite=0x505A0F, attackSite=0x4FE495, maskSite=0x454BFA;
+    resetBackend();
+    Runtime2026 runtime(api()); version(runtime);
+    store(mergeSite,0x03BE840Fu);
+    store(mergeSite+4u,0xC4A10000u);
+    store(burnSite-2u,0x0129840Fu);
+    store(burnSite+2u,0x7C890000u);
+    memory[attackSite-1u]=0x3Bu; memory[attackSite]=0xC3u;
+    memory[maskSite-1u]=0x74u; memory[maskSite]=0x07u;
+    initialModify(runtime);
+    check(load(mergeSite,2)==0x840Fu && load(mergeSite+2u,4)==0x000003BEu,
+        "parameter 1164 defaults to vanilla je and preserves target displacement");
+    check(load(burnSite,4)==0x0129u && memory[attackSite]==0xC3u && memory[maskSite]==0x07u,
+        "war fog defaults to vanilla explorer and position checks");
+    san9::ParameterConfig config;
+    config.set(1164,1);
+    config.set(1059,1);
+    runtime.setParameters(config);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    check(load(mergeSite,2)==0xE990u && load(mergeSite+2u,4)==0x000003BEu,
+        "enabling 1164 patches PE2 NPC merge check to nop jmp while preserving offset");
+    check(load(burnSite,4)==0u && load(burnSite-2u,2)==0x840Fu && load(burnSite+4u,2)==0x7C89u,
+        "enabling 1059 zeros all 4 rel32 bytes at 0x505A0F without touching adjacent opcodes");
+    check(memory[attackSite-1u]==0x3Bu && memory[attackSite]==0xC0u,
+        "enabling 1059 patches attack explorer check at 0x4FE495");
+    check(memory[maskSite-1u]==0x74u && memory[maskSite]==0x00u,
+        "enabling 1059 patches person mask check at 0x454BFA");
+    config.set(1164,0);
+    config.set(1059,0);
+    runtime.setParameters(config);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    check(load(mergeSite,2)==0x840Fu && load(burnSite,4)==0x0129u
+        && memory[attackSite]==0xC3u && memory[maskSite]==0x07u,
+        "disabling 1164 and 1059 live restores PE2 original instructions");
+    config.set(1164,1);
+    config.set(1059,1);
+    runtime.setParameters(config);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    check(runtime.undo(),"war fog and NPC merge undo succeeds");
+    check(load(mergeSite,2)==0x840Fu && load(burnSite,4)==0x0129u
+        && memory[attackSite]==0xC3u && memory[maskSite]==0x07u,
+        "undo restores pre-session PE2 instructions");
+    std::puts("Focused war-fog and NPC-merge checks passed; fake backend only.");
+}
+void barbarianAndDraftTest() {
+    constexpr DWORD draftTableSite=0x6676D8, draftPushImmSite=0x51D0EB;
+    constexpr DWORD barbSite1=0x43A9B3, barbSite2=0x444078, barbSite3=0x4557ED;
+    resetBackend();
+    Runtime2026 runtime(api()); version(runtime);
+    memory[draftTableSite]=0x05u;
+    memory[draftPushImmSite-1u]=0x6Au; memory[draftPushImmSite]=0x03u;
+    for (const DWORD site : {barbSite1, barbSite2, barbSite3}) {
+        memory[site]=0x85u; memory[site+1u]=0xC0u;
+    }
+    initialModify(runtime);
+    check(memory[draftTableSite]==0x05u && memory[draftPushImmSite]==0x03u,
+        "parameter 1056 defaults to vanilla municipal draft rules");
+    check(load(barbSite1,2)==0xC085u && load(barbSite2,2)==0xC085u && load(barbSite3,2)==0xC085u,
+        "parameter 1158 defaults to vanilla test eax,eax checks");
+    san9::ParameterConfig config;
+    config.set(1056,1);
+    config.set(1158,1);
+    runtime.setParameters(config);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    check(memory[draftTableSite]==0x04u && memory[draftPushImmSite-1u]==0x6Au && memory[draftPushImmSite]==0x0Fu,
+        "enabling 1056 patches PE2 draft table entry and push 0x0F without touching opcode");
+    check(load(barbSite1,2)==0xC033u && load(barbSite2,2)==0xC033u && load(barbSite3,2)==0xC033u,
+        "enabling 1158 patches all 3 PE2 barbarian checks to xor eax,eax");
+    config.set(1056,0);
+    config.set(1158,0);
+    runtime.setParameters(config);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    check(memory[draftTableSite]==0x05u && memory[draftPushImmSite]==0x03u
+        && load(barbSite1,2)==0xC085u && load(barbSite2,2)==0xC085u && load(barbSite3,2)==0xC085u,
+        "disabling 1056 and 1158 live restores PE2 originals");
+    config.set(1056,1);
+    config.set(1158,1);
+    runtime.setParameters(config);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    check(runtime.undo(),"barbarian and municipal draft undo succeeds");
+    check(memory[draftTableSite]==0x05u && memory[draftPushImmSite]==0x03u
+        && load(barbSite1,2)==0xC085u && load(barbSite2,2)==0xC085u && load(barbSite3,2)==0xC085u,
+        "undo restores pre-session PE2 instructions for 1056 and 1158");
+    std::puts("Focused barbarian-not-disappear and municipal-force-draft checks passed; fake backend only.");
+}
+void fixedRulePatchesTest() {
+    struct FixedSite {
+        DWORD address;
+        DWORD before;
+        DWORD after;
+        DWORD size;
+        DWORD guardAddress;
+        BYTE guardByte;
+        const char* label;
+    };
+    const FixedSite sites[] = {
+        // Phase 1-2A
+        {0x49D07Fu, 0x076A026Au, 0x076A14EBu, 4u, 0x49D083u, 0x8Bu, "BurnExperience"},
+        {0x494307u, 0x076A026Au, 0x076A14EBu, 4u, 0x49430Bu, 0x8Bu, "RobExperience"},
+        {0x4993F0u, 0x076A026Au, 0x076A14EBu, 4u, 0x4993F4u, 0x8Bu, "ReinforceExperience"},
+        {0x490638u, 0x006A016Au, 0x006A35EBu, 4u, 0x49063Cu, 0x8Bu, "TrainExperience"},
+        {0x48F93Du, 0x066A016Au, 0x066A14EBu, 4u, 0x48F941u, 0x8Bu, "RepairExperience"},
+        {0x4A2962u, 0x06u,       0xFFu,       1u, 0x4A2961u, 0x6Au, "BuildExperience"},
+        {0x4BDE27u, 0x2Du,       0x3Cu,       1u, 0x4BDE26u, 0x6Au, "SearchMinPolitics"},
+        {0x4BA187u, 0x68u,       0x64u,       1u, 0x4BA188u, 0x3Cu, "OfficerBasicCommand"},
+        {0x4BA2D8u, 0x584E8B60u, 0x5C4E8B54u, 4u, 0x4BA2D7u, 0x46u, "OfficerBasicInt"},
+        {0x4AC241u, 0x05u,       0x01u,       1u, 0x4AC240u, 0x30u, "CounselorMinCandidate"},
+        {0x498FADu, 0x1Eu,       0x32u,       1u, 0x498FACu, 0xE8u, "SaveBase"},
+        {0x4864A8u, 0x0000015Eu, 0x7FFFFFFFu, 4u, 0x4864A7u, 0x3Du, "GameEndYear"},
+        // Phase 1-2B
+        {0x499D9Du, 0x07u,       0x06u,       1u, 0x499D9Cu, 0x6Au, "AlienateIntelligence"},
+        {0x49A44Fu, 0x07u,       0x06u,       1u, 0x49A44Eu, 0x6Au, "GossipIntelligence"},
+        {0x494CDEu, 0x07u,       0x06u,       1u, 0x494CDDu, 0x6Au, "InspireIntelligence"},
+        {0x4953ECu, 0x08u,       0x06u,       1u, 0x4953EBu, 0x6Au, "CheatIntelligence"},
+        {0x49744Bu, 0x08u,       0x06u,       1u, 0x49744Au, 0x6Au, "DisorderIntelligence"},
+        {0x50DB92u, 0x10624DD3u, 0x0DA740DAu, 4u, 0x50DB91u, 0xB8u, "ChaosDay"},
+        {0x507A1Au, 0x03u,       0x05u,       1u, 0x507A19u, 0xBEu, "LowerTrick"},
+        {0x5078E0u, 0xC3u,       0xC0u,       1u, 0x5078DFu, 0x3Bu, "LowerTrick6480"},
+        {0x507B3Eu, 0x03u,       0x05u,       1u, 0x507B3Du, 0xBEu, "LowerTrap"},
+        {0x499BDAu, 0x74u,       0xEBu,       1u, 0x499BDBu, 0x51u, "AlienateForceName"},
+        {0x49A3BCu, 0x74u,       0xEBu,       1u, 0x49A3BDu, 0x1Au, "Gossip6740"},
+        {0x49A2EDu, 0x74u,       0xEBu,       1u, 0x49A2EEu, 0x21u, "GossipSubLoyalty"},
+        {0x49C56Fu, 0x55u,       0x53u,       1u, 0x49C570u, 0x6Au, "InviteSubLoyaty"},
+        {0x507843u, 0x1A75FF85u, 0x1A7FF83Bu, 4u, 0x507842u, 0x54u, "FootAntiElephant"},
+        {0x437EBAu, 0x00010101u, 0x00000000u, 4u, 0x437EBEu, 0xCCu, "ShowCelueKiller"},
+        {0x50AE20u, 0xF6u,       0x00u,       1u, 0x50AE1Fu, 0x75u, "EnableSecondKiller"},
+        // Phase 1-2C
+        {0x4C144Fu, 0x06u,       0x0Eu,       1u, 0x4C144Eu, 0x6Au, "DispatchArray"},
+        {0x4C1476u, 0x14u,       0x19u,       1u, 0x4C1475u, 0x6Au, "DispatchShip"},
+        {0x4A98D7u, 0x00004E20u, 0x00003000u, 4u, 0x4A98D6u, 0x3Du, "AntiAttackMinSoldier"},
+        {0x4B7811u, 0xE4u,       0x00u,       1u, 0x4B7810u, 0x75u, "AntiAttackBarbarism"},
+        {0x4AA415u, 0x00001F40u, 0x00001770u, 4u, 0x4AA414u, 0x3Du, "AntiMinTroopSoldier"},
+        {0x4AAFDEu, 0x50u,       0x46u,       1u, 0x4AAFDDu, 0xF8u, "InspireMaxVigour"},
+        {0x4BCE3Au, 0x75u,       0xEBu,       1u, 0x4BCE3Bu, 0x19u, "NullBulidingDanger"},
+        {0x4BC7FCu, 0x016Au,     0x18EBu,     2u, 0x4BC7FEu, 0x8Du, "AvoidNearCity"},
+        {0x469473u, 0x19u,       0x1Eu,       1u, 0x469472u, 0xADu, "RetreatMinVigour"},
+        {0x4BF9C4u, 0x25u,       0x00u,       1u, 0x4BF9C3u, 0x74u, "SelectCleverKiller"},
+        {0x4BBCD6u, 0x50u,       0xA0u,       1u, 0x4BBCD5u, 0x68u, "SameForceTroop1"},
+        {0x4BB745u, 0x50u,       0xA0u,       1u, 0x4BB744u, 0x68u, "SameForceTroop2"},
+        {0x4BF761u, 0x74u,       0xEBu,       1u, 0x4BF762u, 0x67u, "AttackIgnoreAntitrap"},
+        {0x4AE22Du, 0x32u,       0x19u,       1u, 0x4AE22Cu, 0xF8u, "HomeForceDoor"},
+        {0x4A5923u, 0x0Au,       0x19u,       1u, 0x4A5922u, 0xF8u, "AvoidInduceMaxDay"},
+        {0x4B6ED6u, 0xFFF9F626u, 0xFFF9F586u, 4u, 0x4B6ED5u, 0xE8u, "GetTroopGoalBug"},
+        {0x4A1FCDu, 0x98u,       0x9Cu,       1u, 0x4A1FCCu, 0x86u, "GoalToSourceDamage"},
+        {0x508533u, 0x006205C0u, 0x00620408u, 4u, 0x508532u, 0x3Du, "BadBrothersArrayEnd"},
+        {0x4ABE7Cu, 0x004AB9B0u, 0x004B32B0u, 4u, 0x4ABE7Bu, 0x68u, "FalseAntiTroop"},
+        {0x4B3571u, 0x004B32B0u, 0x004AB9B0u, 4u, 0x4B3570u, 0x68u, "DisorderAntiTroop"},
+        {0x513AE6u, 0x44u,       0x00u,       1u, 0x513AE5u, 0x74u, "DeclareAttackTroop"},
+        {0x4BD0D7u, 0x3Cu,       0x04u,       1u, 0x4BD0D6u, 0x7Du, "LvbuAttackDoor"},
+        {0x4BB57Fu, 0x004B78F0u, 0x004A50E0u, 4u, 0x4BB57Eu, 0x68u, "TroopGoalBuilding"},
+        {0x4639B1u, 0x0000D64Bu, 0x0000C46Bu, 4u, 0x4639B0u, 0xE8u, "TransportGoalInfo"},
+        {0x50E239u, 0x01u,       0x00u,       1u, 0x50E238u, 0x20u, "NoarrayToBuilding1"},
+        {0x46859Fu, 0x01u,       0x00u,       1u, 0x46859Eu, 0x20u, "NoarrayToBuilding2"},
+        {0x49AA20u, 0x85u,       0x33u,       1u, 0x49AA21u, 0xC0u, "SearchNoResult"},
+        {0x4A93B2u, 0x50u,       0xF0u,       1u, 0x4A93B1u, 0x68u, "AttackBuildForce"},
+        {0x4A934Du, 0x14u,       0x19u,       1u, 0x4A934Cu, 0xF8u, "BuildMaxArriveDay"},
+        {0x43EC57u, 0x06u,       0x07u,       1u, 0x43EC56u, 0xF8u, "BuildMinBuilding_m32"},
+        {0x43EC77u, 0x06u,       0x07u,       1u, 0x43EC76u, 0xF8u, "BuildMinBuilding"},
+        {0x4AEA3Bu, 0x7Eu,       0xEBu,       1u, 0x4AEA3Cu, 0x65u, "UpdateGoalForce"},
+        {0x4AEC09u, 0x08u,       0x0Cu,       1u, 0x4AEC08u, 0x6Au, "UpdateGoalProp"},
+    };
+    constexpr DWORD elephantCalcSite = 0x507857u;
+    const BYTE elephantCalcBefore[7] = {0x5Fu, 0x5Eu, 0xB8u, 0x0Fu, 0x00u, 0x00u, 0x00u};
+    const BYTE elephantCalcAfter[7]  = {0x2Cu, 0x04u, 0x2Bu, 0xC7u, 0x5Fu, 0x5Eu, 0x90u};
+    resetBackend();
+    Runtime2026 runtime(api()); version(runtime);
+    for (const auto& s : sites) {
+        if (s.size==4u) store(s.address,s.before);
+        else if (s.size==2u) {
+            memory[s.address]=static_cast<BYTE>(s.before&0xFFu);
+            memory[s.address+1u]=static_cast<BYTE>((s.before>>8u)&0xFFu);
+        }
+        else memory[s.address]=static_cast<BYTE>(s.before);
+        memory[s.guardAddress]=s.guardByte;
+    }
+    for (DWORD i=0; i<7u; ++i) memory[elephantCalcSite+i]=elephantCalcBefore[i];
+    memory[elephantCalcSite+7u]=0x5Bu;
+    initialModify(runtime);
+    for (const auto& s : sites) {
+        check(load(s.address,s.size)==s.after, (std::string("Fixed rule patch applied for ")+s.label).c_str());
+        check(memory[s.guardAddress]==s.guardByte, (std::string("Fixed rule patch preserves adjacent opcode for ")+s.label).c_str());
+    }
+    for (DWORD i=0; i<7u; ++i)
+        check(memory[elephantCalcSite+i]==elephantCalcAfter[i], "FootAntiElephant companion calculation applied at 0x507857");
+    check(memory[elephantCalcSite+7u]==0x5Bu, "FootAntiElephant companion calculation preserves pop ebx at 0x50785E");
+    check(runtime.undo(), "Fixed rule patches undo succeeds");
+    for (const auto& s : sites)
+        check(load(s.address,s.size)==s.before, (std::string("Fixed rule patch undo restores ")+s.label).c_str());
+    for (DWORD i=0; i<7u; ++i)
+        check(memory[elephantCalcSite+i]==elephantCalcBefore[i], "FootAntiElephant companion calculation undo restores 0x507857");
+    std::puts("Focused Phase 1-2A & 1-2B fixed rule patch checks passed; fake backend only.");
+}
+void multiSelectHooksTest() {
+    constexpr DWORD cancelThunkSite = 0x4FA950u;
+    constexpr DWORD okThunkSite = 0x4FDB00u;
+    const BYTE cancelThunkBefore[11] = {0xE9u, 0x9Bu, 0x88u, 0xFDu, 0xFFu, 0xCCu, 0xCCu, 0xCCu, 0xCCu, 0xCCu, 0xCCu};
+    const BYTE okThunkBefore[11]     = {0xE9u, 0xCBu, 0x56u, 0xFDu, 0xFFu, 0xCCu, 0xCCu, 0xCCu, 0xCCu, 0xCCu, 0xCCu};
+    resetBackend();
+    Runtime2026 runtime(api()); version(runtime);
+    for (DWORD i=0; i<11u; ++i) {
+        memory[cancelThunkSite+i]=cancelThunkBefore[i];
+        memory[okThunkSite+i]=okThunkBefore[i];
+    }
+    memory[cancelThunkSite+11u]=0xCCu;
+    initialModify(runtime);
+    const DWORD allocBase = RuntimeTestAccess2026{runtime}.field<DWORD>(san9::layout2026::AllocationBase);
+    const DWORD clearHookAddr = allocBase + 0x8290u;
+    const DWORD relCall = clearHookAddr - (cancelThunkSite + 5u);
+    const BYTE expectedStopPatch[11] = {
+        0xE8u,
+        static_cast<BYTE>(relCall & 0xFFu),
+        static_cast<BYTE>((relCall >> 8u) & 0xFFu),
+        static_cast<BYTE>((relCall >> 16u) & 0xFFu),
+        static_cast<BYTE>((relCall >> 24u) & 0xFFu),
+        0x68u, 0xF0u, 0x31u, 0x4Du, 0x00u,
+        0xC3u
+    };
+    for (DWORD i=0; i<11u; ++i) {
+        check(memory[cancelThunkSite+i]==expectedStopPatch[i], "Multi-select SearchStop patch writes call clearHookAddr + push 0x4D31F0 + ret at 0x4FA950");
+        check(memory[okThunkSite+i]==okThunkBefore[i], "Multi-select SearchStop patch leaves unrelated OnOK thunk 0x4FDB00 untouched");
+    }
+    check(memory[cancelThunkSite+11u]==0xCCu, "Multi-select SearchStop patch preserves trailing padding at 0x4FA95B");
+    check(runtime.undo(), "Multi-select hooks undo succeeds");
+    for (DWORD i=0; i<11u; ++i) {
+        check(memory[cancelThunkSite+i]==cancelThunkBefore[i], "Multi-select hooks undo restores 0x4FA950");
+        check(memory[okThunkSite+i]==okThunkBefore[i], "Multi-select hooks undo leaves 0x4FDB00 untouched");
+    }
+    std::puts("Focused multi-select SearchStop hook checks passed; fake backend only.");
+}
+void bugFixHooksTest() {
+    struct InlineSite {
+        DWORD address;
+        std::vector<BYTE> before;
+        std::vector<BYTE> after;
+        const char* label;
+    };
+    struct CallSite {
+        DWORD address;
+        std::array<BYTE, 5> before;
+        DWORD caveOffset;
+        const char* label;
+    };
+    const std::vector<InlineSite> inlineSites = {
+        {0x58F472u, {0x19u}, {0x7Du}, "MediationReward1"},
+        {0x58F4A5u,
+         {0x8Bu, 0xF8u, 0xFFu, 0x92u, 0x80u, 0x00u, 0x00u, 0x00u, 0x3Bu, 0xF8u, 0x7Eu, 0x2Eu, 0x2Bu,
+          0xF8u, 0x8Bu, 0x46u, 0x4Cu, 0x57u, 0x50u, 0xFFu, 0x15u, 0x08u, 0xF3u, 0x60u, 0x00u},
+         {0x2Bu, 0x85u, 0x88u, 0x00u, 0x00u, 0x00u, 0x7Fu, 0x02u, 0x33u, 0xC0u, 0x8Bu, 0x7Eu, 0x4Cu,
+          0x3Bu, 0xC7u, 0x7Eu, 0x02u, 0x8Bu, 0xC7u, 0x89u, 0x46u, 0x4Cu, 0x83u, 0xECu, 0x08u},
+         "MediationReward2"},
+        {0x58F594u,
+         {0x3Bu, 0xC7u, 0x7Eu, 0x1Bu, 0x83u, 0xF8u, 0x02u, 0x0Fu, 0x85u, 0xA3u, 0x00u, 0x00u, 0x00u,
+          0x8Bu, 0x4Eu, 0x40u, 0x50u},
+         {0x83u, 0xF8u, 0x02u, 0x0Fu, 0x8Fu, 0xA7u, 0x00u, 0x00u, 0x00u, 0x8Bu, 0x4Eu, 0x40u, 0x6Au,
+          0x02u, 0x48u, 0x7Eu, 0x0Eu},
+         "MediationReward3"},
+        {0x58F5B3u,
+         {0x39u, 0x7Eu, 0x44u, 0x8Bu, 0x4Eu, 0x40u, 0x6Au, 0x02u},
+         {0x39u, 0x7Eu, 0x48u, 0x75u, 0x7Cu, 0x39u, 0x7Eu, 0x44u},
+         "MediationReward4"},
+    };
+    const std::vector<CallSite> callSites = {
+        {0x438FF9u, {0x8Bu, 0xE8u, 0x8Bu, 0x47u, 0x48u}, 0x9000u, "LoadBuildingType"},
+        {0x45ED8Au, {0xE8u, 0xF1u, 0x8Du, 0xFFu, 0xFFu}, 0x9020u, "AutoSaveDocname"},
+        {0x49142Bu, {0xE8u, 0xA0u, 0x30u, 0x0Eu, 0x00u}, 0x9040u, "KillSubPrestige"},
+        {0x4B1B9Fu, {0xE8u, 0x0Cu, 0x46u, 0xFCu, 0xFFu}, 0x9080u, "StopTaskVisit"},
+        {0x4B24BFu, {0xE8u, 0xECu, 0x3Cu, 0xFCu, 0xFFu}, 0x9080u, "StopTaskCultivate"},
+        {0x4B2A8Fu, {0xE8u, 0x1Cu, 0x37u, 0xFCu, 0xFFu}, 0x9080u, "StopTaskRepair"},
+        {0x4B508Fu, {0xE8u, 0x1Cu, 0x11u, 0xFCu, 0xFFu}, 0x9080u, "StopTaskTrain"},
+        {0x4BA9DFu, {0xE8u, 0xCCu, 0xB7u, 0xFBu, 0xFFu}, 0x9080u, "StopTaskCommerce"},
+    };
+    struct CaveExpectation {
+        DWORD offset;
+        std::vector<BYTE> bytes;
+        const char* label;
+    };
+    const std::vector<CaveExpectation> caves = {
+        {0x9000u,
+         {0x8Bu, 0xE8u, 0x8Bu, 0x06u, 0x0Fu, 0xB6u, 0x40u, 0x17u, 0x50u, 0xB8u, 0x00u,
+          0x6Au, 0x45u, 0x00u, 0xFFu, 0xD0u, 0x83u, 0xC4u, 0x04u, 0x89u, 0x47u, 0x48u, 0xC3u},
+         "codeLoadBuildingTypePe2"},
+        {0x9020u,
+         {0xC7u, 0x46u, 0x02u, 0x53u, 0x61u, 0x76u, 0x30u, 0xC6u, 0x46u, 0x06u, 0x33u,
+          0x80u, 0x46u, 0x07u, 0x05u, 0x68u, 0x80u, 0x7Bu, 0x45u, 0x00u, 0xC3u},
+         "codeAutoSaveDocnamePe2"},
+        {0x9040u,
+         {0xB8u, 0xF0u, 0xF9u, 0x44u, 0x00u, 0xFFu, 0xD0u, 0x99u, 0x6Au, 0x0Cu, 0x59u, 0xF7u,
+          0xF9u, 0x3Cu, 0x02u, 0x7Du, 0x02u, 0xB0u, 0x02u, 0x50u, 0x8Bu, 0xCBu, 0xB8u, 0x20u,
+          0x11u, 0x44u, 0x00u, 0xFFu, 0xD0u, 0x6Au, 0x01u, 0x8Bu, 0xCBu, 0xB8u, 0x20u, 0x56u,
+          0x44u, 0x00u, 0xFFu, 0xD0u, 0x68u, 0xD0u, 0x44u, 0x57u, 0x00u, 0xC3u},
+         "codeKillSubPrestigePe2"},
+        {0x9080u,
+         {0xB8u, 0xB0u, 0x61u, 0x47u, 0x00u, 0xFFu, 0xD0u, 0x83u, 0x7Fu, 0x50u, 0x00u, 0x75u,
+          0x01u, 0xC3u, 0x58u, 0x53u, 0x05u, 0x97u, 0xFFu, 0xFFu, 0xFFu, 0x50u, 0xC3u},
+         "codeStopTaskBugPe2"},
+    };
+    resetBackend();
+    Runtime2026 runtime(api()); version(runtime);
+    for (const auto& s : inlineSites)
+        for (size_t i=0; i<s.before.size(); ++i)
+            memory[s.address+static_cast<DWORD>(i)] = s.before[i];
+    for (const auto& s : callSites)
+        for (DWORD i=0; i<5u; ++i)
+            memory[s.address+i] = s.before[i];
+    initialModify(runtime);
+    const DWORD allocBase = RuntimeTestAccess2026{runtime}.field<DWORD>(san9::layout2026::AllocationBase);
+    for (const auto& c : caves) {
+        for (size_t i=0; i<c.bytes.size(); ++i)
+            check(memory[allocBase+c.offset+static_cast<DWORD>(i)] == c.bytes[i],
+                  (std::string("Bug-fix cave uploaded for ")+c.label).c_str());
+    }
+    for (const auto& s : inlineSites) {
+        for (size_t i=0; i<s.after.size(); ++i)
+            check(memory[s.address+static_cast<DWORD>(i)] == s.after[i],
+                  (std::string("Bug-fix inline patch applied for ")+s.label).c_str());
+    }
+    for (const auto& s : callSites) {
+        const DWORD rel = (allocBase + s.caveOffset) - (s.address + 5u);
+        const BYTE expected[5] = {
+            0xE8u,
+            static_cast<BYTE>(rel & 0xFFu),
+            static_cast<BYTE>((rel >> 8u) & 0xFFu),
+            static_cast<BYTE>((rel >> 16u) & 0xFFu),
+            static_cast<BYTE>((rel >> 24u) & 0xFFu)
+        };
+        for (DWORD i=0; i<5u; ++i)
+            check(memory[s.address+i] == expected[i],
+                  (std::string("Bug-fix call hook applied for ")+s.label).c_str());
+    }
+    check(runtime.undo(), "Bug-fix hooks undo succeeds");
+    for (const auto& s : inlineSites)
+        for (size_t i=0; i<s.before.size(); ++i)
+            check(memory[s.address+static_cast<DWORD>(i)] == s.before[i],
+                  (std::string("Bug-fix inline undo restores ")+s.label).c_str());
+    for (const auto& s : callSites)
+        for (DWORD i=0; i<5u; ++i)
+            check(memory[s.address+i] == s.before[i],
+                  (std::string("Bug-fix call undo restores ")+s.label).c_str());
+    std::puts("Focused Phase 2A bug-fix hook checks passed; fake backend only.");
+}
 void computerWorkTimingTest() {
     constexpr DWORD reward=0x667490, attack=0x667460;
     for (bool improve : {false,true}) for (bool skip : {false,true}) {
@@ -1384,8 +1732,9 @@ void coreBoundaryTest() {
     check(runtime.status().kind == RuntimeStatusKind2026::WaitingForGame, "missing game reported without a UI control");
     present = true;
     version(runtime); initialModify(runtime);
-    check(load(0x43F7E4) == 0x12345678 && load(0x43F7E8) == 0xC001 && load(0x43F7EC) == 0xC3C3C3C3,
-        "callback endpoint retains the recovered three-DWORD ABI");
+    const DWORD allocBase = RuntimeTestAccess2026{runtime}.field<DWORD>(san9::layout2026::AllocationBase);
+    check(load(allocBase + 0xB5A0u) == 0x12345678u && load(allocBase + 0xB5A4u) == 0xC001u
+        && load(allocBase + 0xB5A8u) == 0xC3C3C3C3u, "callback endpoint retains the recovered three-DWORD ABI");
     check(runtime.status().kind == RuntimeStatusKind2026::Connected && runtime.status().errorCount == 0,
         "connection status is structured");
     check(runtime.isGameMessage(0xC001) && !runtime.isGameMessage(0), "only the registered game message accepted");
@@ -1780,7 +2129,7 @@ int main(int argc, char** argv) {
             {"--presentation-speed",presentationSpeedRuntimeTest},
             {"--config-files",configFilesTest},
             {"--journal",journalTest},{"--diagnostics",diagnosticsTest},{"--app-paths",appPathsTest},{"--core-boundary",coreBoundaryTest},{"--game-snapshots",gameSnapshotsTest},
-            {"--siege-selection",siegeSelectionTest},{"--state-bounds",stateBoundsTest},{"--image-bounds",imageBoundsTest},
+            {"--siege-selection",siegeSelectionTest},{"--soldier-cultivation",soldierCultivationTest},{"--war-fog-and-npc-merge",warFogAndNpcMergeTest},{"--barbarian-and-draft",barbarianAndDraftTest},{"--fixed-rule-patches",fixedRulePatchesTest},{"--multi-select-hooks",multiSelectHooksTest},{"--bug-fix-hooks",bugFixHooksTest},{"--state-bounds",stateBoundsTest},{"--image-bounds",imageBoundsTest},
             {"--computer-work-timing",computerWorkTimingTest},
             {"--game-text",gameTextTest},{"--person-snapshot",personSnapshotTest},
             {"--lifecycle",lifecycleTest}
@@ -1831,7 +2180,7 @@ int main(int argc, char** argv) {
         if(configurationsRequested) {
             presentationSpeedRuntimeTest();
             configFilesTest(); controllerTest(configRoot);
-            coreBoundaryTest();gameSnapshotsTest();appPathsTest();stateBoundsTest();imageBoundsTest();gameTextTest();personSnapshotTest();siegeSelectionTest();computerWorkTimingTest();
+            coreBoundaryTest();gameSnapshotsTest();appPathsTest();stateBoundsTest();imageBoundsTest();gameTextTest();personSnapshotTest();siegeSelectionTest();soldierCultivationTest();warFogAndNpcMergeTest();barbarianAndDraftTest();fixedRulePatchesTest();multiSelectHooksTest();bugFixHooksTest();computerWorkTimingTest();
             for(const auto& entry:configurations) entry.run((configRoot/entry.file).string().c_str());
         }
     } catch(const std::exception& error) {

@@ -1,4 +1,5 @@
 #include "Runtime2026.h"
+#include <cstring>
 
 using _DWORD = DWORD;
 using _WORD = WORD;
@@ -27,18 +28,19 @@ void Runtime2026::modifyBranches(ModifyReason2026 reason)
     if (!connectGame(window)) return;
     installCoreHooks();
     installNotificationBridge();
-    uploadInjectionPayloads();
     installGameplayPatches();
-    applyParameterPatches();
     applyGameConfiguration(reason);
+    applyParameterPatches();
+    const BYTE instruction = skipDurabilitySiegeSelection_ ? 0x33 : 0x85;
+    writeMemory(field<HANDLE>(san9::layout2026::ProcessHandle), (LPVOID)0x4BFF68u, &instruction, 1, nullptr);
     animateConnectedStatus();
     return;
   }
   switch (reason)
   {
   case ModifyReason2026::ParametersConfirmed:
-    applyParameterPatches();
     applyGameConfiguration(reason);
+    applyParameterPatches();
     break;
   case ModifyReason2026::GameNotification:
   case ModifyReason2026::GameDialogClosed:
@@ -71,12 +73,9 @@ bool Runtime2026::connectGame(HWND window)
     setStatus(RuntimeStatusKind2026::UnsupportedVersion);
     return false;
   }
-  DWORD oldProtection = 0;
+  protectMemory(process, (LPVOID)0x00401000, 0x0020E000, PAGE_EXECUTE_READWRITE, nullptr);
+  protectMemory(process, (LPVOID)0x0060F000, 0x0004C000, PAGE_READWRITE, nullptr);
   const DWORD pageSize = field<DWORD>(san9::injection2026::PageSize);
-  protectMemory(process, field<LPVOID>(7448), pageSize, PAGE_EXECUTE_READWRITE, &oldProtection);
-  protectMemory(process, field<LPVOID>(7452), pageSize, PAGE_READWRITE, &oldProtection);
-  protectMemory(process, field<LPVOID>(7456), pageSize, PAGE_READWRITE, &oldProtection);
-  protectMemory(process, field<LPVOID>(7468), pageSize, PAGE_EXECUTE_READWRITE, &oldProtection);
   const auto allocation = allocateMemory(process, nullptr,
       pageSize * field<DWORD>(san9::injection2026::AllocPageNum), MEM_COMMIT, PAGE_EXECUTE_READWRITE);
   field<DWORD>(san9::layout2026::AllocationBase) = reinterpret_cast<DWORD>(allocation);
@@ -97,1079 +96,579 @@ void Runtime2026::animateConnectedStatus()
 
 void Runtime2026::installCoreHooks()
 {
-  const auto state = reinterpret_cast<std::uintptr_t>(state_.data());
-  char *patchCodeCursorAt41F930;
-  int patchIndexAt41F920;
-  int patchIndexAt42B890;
-  int patchIndexAt42B908;
-  int *patchCodeCursorAt42B990;
-  int patchIndexAt42B970;
-  int patchIndexAt42B9D0;
-  writeDescriptorRange(0x42F618u, 4, PatchSource2026::HostPointer);
+  const DWORD allocBase = field<DWORD>(san9::layout2026::AllocationBase);
+  if (allocBase == 0) return;
 
-  writeDescriptorRange(0x42F718u, 3, PatchSource2026::HostPointer);
-
-  writeDescriptorRange(0x42F690u, 4, PatchSource2026::HostPointer);
-  patchCodeCursorAt41F930 = (char *)&unk_41F930;
-  patchIndexAt41F920 = 0;
-  do
+  const auto writeLe32 = [](BYTE *dst, DWORD value)
   {
-    writePatch((LPVOID)dword_41F920[patchIndexAt41F920], patchCodeCursorAt41F930, dword_41F928[patchIndexAt41F920]);
-    patchCodeCursorAt41F930 += 16;
-    ++patchIndexAt41F920;
-  }
-  while ( (int)patchCodeCursorAt41F930 < (int)byte_41F950 );
-
-  writeDescriptorRange(0x42F740u, 3, PatchSource2026::HostPointer);
-  writePatch(lpBaseAddress, &codeDefenceHorseWimble, 0xFu);
-
-  writeDescriptorRange(0x42F6E8u, 2, PatchSource2026::HostPointer);
-
-  writeDescriptorRange(0x42F7D0u, 2, PatchSource2026::HostPointer);
-
-  writeDescriptorRange(0x42F580u, 2, PatchSource2026::HostPointer);
-
-  writeDescriptorRange(0x42F6C0u, 3, PatchSource2026::HostPointer);
-
-  writeDescriptorRange(0x42F608u, 1, PatchSource2026::HostPointer);
-
-  writeDescriptorRange(0x42F768u, 3, PatchSource2026::HostPointer);
-
-  writeDescriptorRange(0x42F700u, 2, PatchSource2026::HostPointer);
-  writePatch(dword_421640, &codeWisdomAntiBlackArt, 0xEu);
-
-  writeDescriptorRange(0x42F598u, 5, PatchSource2026::HostPointer);
-  writePatch(dword_420510, &codeLowerBuildExpense, 9u);
-
-  writeDescriptorRange(0x42F660u, 2, PatchSource2026::HostPointer);
-
-  writeDescriptorRange(0x42F7B8u, 2, PatchSource2026::HostPointer);
-
-  writeDescriptorRange(0x42F5D8u, 1, PatchSource2026::HostPointer);
-
-  writeDescriptorRange(0x42F5E8u, 1, PatchSource2026::HostPointer);
-
-  writeDescriptorRange(0x42F790u, 3, PatchSource2026::HostPointer);
-
-  writeDescriptorRange(0x42F5F8u, 1, PatchSource2026::HostPointer);
-
-  writeDescriptorRange(0x42F7E8u, 2, PatchSource2026::HostPointer);
-
-  writeDescriptorRange(0x42F678u, 2, PatchSource2026::HostPointer);
-
-  writeDescriptorRange(0x42F648u, 2, PatchSource2026::HostPointer);
-  writePatch(dword_4215D4, &codeIntelligenceKillerCoef, 8u);
-  writePatch(dword_421608, &codeIntelligenceKillerCoef2, 9u);
-  writePatch(dword_422598, &codeTreasureValue, 9u);
-  writePatch(dword_423888, &codeOfficialLoyaty, 0xBu);
-  writePatch(dword_4244C0, &codeBuildRealGoal, 0xFu);
-  writePatch(dword_422D60, &codeSetForceGoal, 0xBu);
-  writePatch(dword_425A10, &codeGetCityMaxPeopleHeart, 0xFu);
-  writePatch(dword_42F0D0, &unk_4298B8, 0x36u);
-  writePatch(dword_42F0CC, &unk_429918, 0x14u);
-  writePatch(dword_420014, &codeTestDarkFlag, 0xDu);
-  for ( patchIndexAt42B890 = 0; patchIndexAt42B890 < 4; ++patchIndexAt42B890 )
+    std::memcpy(dst, &value, sizeof(value));
+  };
+  const auto writeRelCall = [&](DWORD patchAddress, DWORD targetAddress)
   {
-    writePatch((LPVOID)dword_42B890[patchIndexAt42B890], (char *)&unk_42B8C0 + dword_42B8B0[patchIndexAt42B890], dword_42B8A0[patchIndexAt42B890]);
-  }
-  for ( patchIndexAt42B908 = 0; patchIndexAt42B908 < 4; ++patchIndexAt42B908 )
+    BYTE callPatch[5] = { 0xE8, 0x00, 0x00, 0x00, 0x00 };
+    writeLe32(callPatch + 1, targetAddress - (patchAddress + 5u));
+    writePatch((LPVOID)patchAddress, callPatch, sizeof(callPatch));
+  };
+  const auto writeMovEcxEsiRelCall = [&](DWORD patchAddress, DWORD targetAddress)
   {
-    writePatch((LPVOID)dword_42B908[patchIndexAt42B908], (char *)&unk_42B938 + dword_42B928[patchIndexAt42B908], dword_42B918[patchIndexAt42B908]);
-  }
-  patchCodeCursorAt42B990 = (int *)&unk_42B990;
-  patchIndexAt42B970 = 0;
-  do
-  {
-    writePatch((LPVOID)dword_42B970[patchIndexAt42B970], patchCodeCursorAt42B990, dword_42B980[patchIndexAt42B970]);
-    patchCodeCursorAt42B990 += 4;
-    ++patchIndexAt42B970;
-  }
-  while ( (int)patchCodeCursorAt42B990 < (int)dword_42B9D0 );
-  writePatch(dword_42F56C, &unk_4201BC, 0x20u);
-  writePatch(dword_42F568, &unk_4201DC, 0x20u);
-  writePatch(dword_42F3DC, &unk_423D8C, 0x18u);
-  writePatch(*(LPVOID *)(state + 7620), &unk_41CD60, 0x4Du);
-  writePatch(*(LPVOID *)(state + 5216), &unk_42DDE0, 0xCu);
-  writePatch(dword_420008, &btMapKillerPower, 8u);
-  writePatch(dword_42F578, &codeChaseFlag, 0x39u);
-  writePatch(dword_42F564, &codeDispatchPerson, 0x86u);
-  writePatch(dword_42F560, &unk_4202B0, 0xF4u);
-  writePatch(dword_42F530, &codeBuildingTotalSoldier, 0x8Fu);
-  writePatch(dword_42F514, &unk_421230, 0x2D4u);
-  writePatch(dword_42F50C, &codeEnableCommerce, 0x6Au);
-  writePatch(dword_42F508, &codeCheckAbuse, 0x52u);
-  writePatch(dword_42F4F8, &codeSaveTroopExpense, 0x2Fu);
-  writePatch(dword_42F4E8, &codeEnableCultivate, 0x85u);
-  writePatch(dword_42F4D8, &codeCommandAbility, 0x3Fu);
-  writePatch(dword_42F4CC, &codeJiaXuBack, 0x26u);
-  writePatch(dword_42F4E4, &codeMoveIdlePerson, 0x1Au);
-  writePatch(dword_42F4DC, &codeCommandIntAbility, 0x1Eu);
-  writePatch(dword_42F104, &codeCaptiveMoney2, 0x26u);
-  writePatch(dword_42F4B4, &codeCaptiveMoney, 0xDu);
-  writePatch(dword_42F4A4, &codeInviteNewPerson, 0x20u);
-  writePatch(dword_42F4A0, &codeUpdateKillerDamage, 0x2Fu);
-  writePatch(dword_42F490, &codeSaveHarbor, 0x31u);
-  writePatch(dword_42F48C, &codeGotoNpcCity, 0x66u);
-  writePatch(dword_42F480, &codeFightToKiller, 0x17u);
-  writePatch(dword_42F46C, &codePreBuildingSoldier, 0x5Cu);
-  writePatch(dword_42F458, &codeNearNullCity, 0x5Du);
-  writePatch(dword_42F450, &codeAllieAttack, 0x28u);
-  writePatch(dword_42F43C, &unk_423110, 0x66u);
-  writePatch(dword_42F3D8, &codeDecideAttackOk, 0x20u);
-  writePatch(dword_42F40C, &unk_4237A8, 0x18u);
-  writePatch(dword_42F3EC, &codeOperationPerDay, 0xA6u);
-  writePatch(dword_42F3AC, &codeLeagueSucceed, 0x4Fu);
-  writePatch(dword_42F3A4, &unk_424420, 0x1Du);
-  writePatch(dword_42F3B4, &codeGoThroughNearBuilding, 0xC3u);
-  writePatch(dword_42F3C8, &codeSelectWaterWisdom, 0x2Fu);
-  writePatch(dword_42F464, &unk_422BB0, 0x3Cu);
-  writePatch(dword_42F378, &unk_424870, 0xBAu);
-  writePatch(dword_42F3F4, &codeLoadNearMaxSoldier, 0x10u);
-  writePatch(dword_42F3F0, &codeLoadNearMaxSoldier2, 0x10u);
-  writePatch(dword_42F424, &codeTestRegardedBuilding, 0x81u);
-  writePatch(dword_42F38C, &codeKillerPowerToDamage, 0x24u);
-  writePatch(dword_42F340, &codeGetBuildingProp, 0x28u);
-  writePatch(dword_42F330, &unk_4252F8, 0x28u);
-  writePatch(dword_42F2C0, &codeGetTransportSoldier, 0x50u);
-  writePatch(dword_42F350, &codePhaseErrorAlienate, 0x34u);
-  writePatch(dword_42F298, &codeMaxPeopleHeartPush, 0x26u);
-  writePatch(dword_42F294, &codeMaxPeopleHeartMov, 0x12u);
-  writePatch(dword_42F274, &codeAttackTroopSoldier2, 0xBDu);
-  writePatch(dword_42F264, &codePreBuildingSoldier2, 0x118u);
-  writePatch(dword_42F254, &codeSecondKillerInterval, 0x2Eu);
-  writePatch(dword_42F244, &codeKillerArrayCoef, 0x82u);
-  writePatch(dword_42F238, &codeDisplayTroopCondition, 0x6Au);
-  writePatch(dword_42F224, &codeTroopAtSmallMap, 0x16u);
-  writePatch(dword_42F1D4, &unk_4277A8, 0xB5u);
-  writePatch(dword_42F1C8, &codeAllStrongForce, 0x3Au);
-  writePatch(dword_42F1B8, &codeKillerDriveProp, 0x7Au);
-  writePatch(dword_42F354, &codeDirectBigAnimation, 0x16u);
-  writePatch(dword_42F19C, &codeUpdateCaptiveProp, 0x1Fu);
-  writePatch(dword_42F190, &codeRobFood, 0x6Au);
-  writePatch(dword_42F220, &codeGetTroopViewState, 0x1Bu);
-  writePatch(dword_42F208, &codeHideDutyPersonNum, 0x3Eu);
-  writePatch(dword_42F1F0, &codeHideCityMorale, 0x18u);
-  writePatch(dword_42F1E4, &codeCounselorReportProp, 0x63u);
-  writePatch(dword_42F17C, &codeBuildArriveDay, 0xA9u);
-  writePatch(dword_42F570, &codeRetreatSoldierTroop, 0x14u);
-  writePatch(dword_42F154, &codeHarvest, 0x72u);
-  writePatch(dword_42F130, &codeAutoProcessTask, 0x26u);
-  writePatch(dword_42F120, &codeKillSubPrestige, 0x2Eu);
-  writePatch(dword_42F110, &codeAbilityKillerProp, 0x4Cu);
-  writePatch(dword_42F100, &codeAddWaterKiller, 0x35u);
-  writePatch(dword_42F0FC, &codeEnableWaterKiller, 0x10u);
-  writePatch(dword_42F0F8, &unk_429220, 0x9Au);
-  writePatch(dword_42F0F4, &codeInvestment, 0x62u);
-  writePatch(dword_42F0F0, &codeHeartAttackDamage1, 0x28u);
-  writePatch(dword_42F0EC, &codeHeartAttackDamage2, 0x13u);
-  writePatch(dword_42F0E8, &unk_429410, 0x67u);
-  writePatch(dword_42F0E4, &unk_4294F0, 0xF4u);
-  writePatch(dword_42F0E0, &unk_429610, 0x5Au);
-  writePatch(dword_42F0DC, &unk_429690, 0x70u);
-  writePatch(dword_42F0D8, &unk_429728, 0x48u);
-  writePatch(dword_42F0D4, &unk_429798, 0xF4u);
-  writePatch(dword_42F070, &unk_42B3F0, 0xECu);
-  writePatch(dword_42F06C, &unk_42B5C8, 0x98u);
-  writePatch(dword_42B700, sourceVA(lpBuffer, nSize), nSize);
-  writePatch(dword_42F068, &unk_42B718, 0x4Fu);
-  writePatch(dword_42F064, aQhld, 0x2Cu);
-  writePatch(dword_42F060, &unk_42B7BC, 0x40u);
-  writePatch(dword_42F05C, &unk_42B850, 0x17u);
-  for ( patchIndexAt42B9D0 = 0; patchIndexAt42B9D0 < 6; ++patchIndexAt42B9D0 )
-  {
-    writePatch((LPVOID)dword_42B9D0[patchIndexAt42B9D0], (char *)&unk_42BA18 + dword_42BA00[patchIndexAt42B9D0], dword_42B9E8[patchIndexAt42B9D0]);
-  }
-  writePatch(dword_42F058, &unk_42BA48, 0x358u);
-  writePatch(dword_42F054, &unk_42BDE0, 0x1A0u);
-  writePatch(dword_42F050, &unk_42BFA8, 0xA0u);
-  writePatch(dword_42F04C, &unk_42C070, 0xC4u);
-  writePatch(dword_42F048, &unk_42C4F0, 0x4Eu);
-  writePatch(dword_42F044, &unk_42C568, 0x2Eu);
-  writePatch(dword_42F040, &unk_42C5C0, 0x2Au);
-  writePatch(off_42C7C8, &unk_42C7CC, 8u);
-  writePatch(dword_42F03C, dword_42C7D4, 0xBEu);
-  writePatch(dword_42F038, &unk_42C894, 0x88u);
-  writePatch(dword_42F034, &unk_42C9D0, 0x20u);
-  writePatch(dword_42F030, &unk_42CA18, 0x2Eu);
-  writePatch(dword_42F02C, &unk_42CC90, 0x72u);
-  writePatch(dword_42F024, &unk_42CE68, 0x6Eu);
-  writePatch(dword_42F020, &unk_42CFF0, 0x9Eu);
-  writePatch(dword_42F01C, aHX, 0x84u);
-  writePatch(dword_42F018, &unk_42D568, 0xAEu);
-  writePatch(dword_42F0A8, &unk_42A1B8, 0x24u);
-  writePatch(dword_42F0A4, &unk_42A1DC, 0x34u);
-  writePatch(dword_42F0A0, &unk_42A210, 0xECu);
-  writePatch(dword_42F09C, &unk_42A2FC, 0x112u);
-  writePatch(dword_42F098, &unk_42A410, 0x13Eu);
-  writePatch(dword_42F094, &unk_42A578, 0x32u);
-  writePatch(dword_42F090, &unk_42A5D8, 0x18Cu);
-  writePatch(dword_42F08C, &unk_42A798, 0x6C0u);
-  writePatch(dword_42F088, &unk_42AE58, 0x98u);
-  writePatch(dword_42F084, &unk_42AEF0, 0x9Cu);
-  writePatch(dword_42F080, &unk_42AFB8, 0xFCu);
-  writePatch(dword_42F07C, asc_42B0B4, 0xEAu);
-  writePatch(dword_42F078, &unk_42B1C8, 0x9Eu);
-  writePatch(dword_42F074, &unk_42B2B8, 0xBCu);
-  writePatch(dword_42F0C8, sub_429958, 0x80u);
-  writePatch(dword_42F0C4, &unk_4299D8, 0xBAu);
-  writePatch(dword_42F0C0, &unk_429D18, 0x88u);
-  writePatch(dword_42F0BC, &unk_429DC8, 0x14u);
-  writePatch(dword_42F0B8, &unk_429DDC, 0x88u);
-  writePatch(dword_42F0B4, &unk_42A048, 0x1Au);
-  writePatch(dword_42F0B0, &unk_42A098, 0x6Eu);
-  writePatch(dword_42F0AC, &unk_42A158, 0x34u);
-  writePatch(dword_42F55C, &codeWisdomPerson, 0x49u);
-  writePatch(dword_42F540, &unk_4209C0, 0x59u);
-  writePatch(dword_42F534, &codeForceTroopList, 0x40u);
-  writePatch(dword_42F524, &codeRelayDispatchOk, 0x27u);
-  writePatch(dword_42F51C, &codeBattleDisableTask, 0x72u);
-  writePatch(dword_42F504, &codeBuildingBackup, 0x6Au);
-  writePatch(dword_42F4F4, &unk_421B88, 0x2Eu);
-  writePatch(dword_42F4E0, &codeCheckOfficerMoney, 0xA7u);
-  writePatch(dword_42F4C4, &codeDegradePerson, 0x84u);
-  writePatch(dword_42F4B0, &codeSearchRange, 0x78u);
-  writePatch(dword_42F498, &codeBuildingKillerPerson, 0x6Eu);
-  writePatch(dword_42F47C, &codeDraftMinMoney, 0x10u);
-  writePatch(dword_42F468, &codeGoOnAttack, 0x4Du);
-  writePatch(dword_42F454, &codeGetPlayerCity, 0xCDu);
-  writePatch(dword_42F444, &codeAttackSourceCity, 0x24u);
-  writePatch(dword_42F438, &codeAddCityRelation, 0x5Cu);
-  writePatch(dword_42F428, &codeRetryAttackedBuilding, 0x2Bu);
-  writePatch(dword_42F404, &codeLeftCleverKiller, 0x35u);
-  writePatch(dword_42F3E8, &codeSelectAttackArray, 0x1A2u);
-  writePatch(dword_42F3D4, &codeSetNearAttackFlag, 0x54u);
-  writePatch(dword_42F3A0, &codeDecideBuild, 0x29u);
-  writePatch(dword_42F3D0, &codeAdjustAttackSoldier, 0xCu);
-  writePatch(dword_42F3C0, &codeAntiAttackAntitrap, 0x29u);
-  writePatch(dword_42F398, &codeSelectTrainPerson, 0x23u);
-  writePatch(dword_42F390, &codeRefuseChange, 0x29u);
-  writePatch(dword_42F374, &unk_424958, 0xD0u);
-  writePatch(dword_42F430, &codeTestAttackGoalForce, 0x7Fu);
-  writePatch(dword_42F420, &codeRegardedBuildingOnAttack, 0x3Eu);
-  writePatch(dword_42F368, &codeLinkageKillerToRecord, 0x16u);
-  writePatch(dword_42F360, &codeUpdateSeigePower, 0x30u);
-  writePatch(dword_42F34C, &codeForceFightTroop, 0x2Au);
-  writePatch(dword_42F33C, &codeGetForceDangerCoef, 0x5Bu);
-  writePatch(dword_42F380, &codeStopTaskBug, 0x16u);
-  writePatch(dword_42F2BC, &codeAutoSaveDocname, 0x15u);
-  writePatch(dword_42F2B0, &codePersonExperience, 0x5Du);
-  writePatch(dword_42F2A0, &codeIntelligenceOfficerPara, 0x2Fu);
-  writePatch(dword_42F290, &codeMaxPeopleHeartBasic, 0x17u);
-  writePatch(dword_42F27C, &codeDynamicAddProficiency, 0x46u);
-  writePatch(dword_42F270, &codePersonCharNum, 0x8Cu);
-  writePatch(dword_42F260, &unk_426220, 0xBDu);
-  writePatch(dword_42F250, &unk_426540, 0x100u);
-  writePatch(dword_42F54C, &codeDeleteBigPerson, 0x4Fu);
-  writePatch(dword_42F230, &codeComparePersonName, 0x35u);
-  writePatch(dword_42F1E0, &codeBlcokProp, 0x1Eu);
-  writePatch(dword_42F0BC, &unk_429DC8, 0x14u);
-  writePatch(dword_42F1B4, &codeClearTroopCurGoal, 0x19u);
-  writePatch(dword_42F1A4, &codeStrengthKillerBigAnimaiton, 0x21u);
-  writePatch(dword_42F198, aHX_0, 0xBCu);
-  writePatch(dword_42F1CC, &codeKillerToBuilding, 0x1Du);
-  writePatch(dword_42F21C, &codeJourneyGoalTroop, 0x1Du);
-  writePatch(dword_42F204, &codeHideInfoMenu, 0x2Du);
-  writePatch(dword_42F1F8, &codeHideDownStone, 0x1Au);
-  writePatch(dword_42F1EC, &codeHideCityIncome, 0x17u);
-  writePatch(dword_42F188, &codeChaosPowerCoef, 0x40u);
-  writePatch(dword_42F170, &codeAttackPlayerBuild, 0xA4u);
-  writePatch(dword_42F150, &unk_4287C8, 0x58u);
-  writePatch(dword_42F144, &unk_428954, 0x60u);
-  writePatch(dword_42F140, &unk_4289E0, 0x22u);
-  writePatch(dword_42F13C, &unk_428A30, 0x98u);
-  writePatch(dword_42F12C, &codeGetLeagueGoal, 0xBCu);
-  writePatch(dword_42F11C, &codeTrainBasicAbility, 0x37u);
-  writePatch(dword_42F10C, &unk_429050, 0x2Du);
+    BYTE patch[7] = { 0x8B, 0xCE, 0xE8, 0x00, 0x00, 0x00, 0x00 };
+    writeLe32(patch + 3, targetAddress - (patchAddress + 7u));
+    writePatch((LPVOID)patchAddress, patch, sizeof(patch));
+  };
+
+  const DWORD listAddr = allocBase + 0x0500u;
+  const DWORD listHeadAddr = listAddr + 4u;
+  const DWORD filterCbAddr = allocBase + 0x81E0u;
+  const DWORD pickerHookAddr = allocBase + 0x8200u;
+  const DWORD clearHookAddr = allocBase + 0x8290u;
+  const DWORD countAddr = clearHookAddr + 0x16u;
+  const DWORD performAddr = allocBase + 0x82B0u;
+  const DWORD perform2Addr = allocBase + 0x8320u;
+
+  // 1. Initialize multi-select CPersonList at allocBase + 0x0500 (PE2 vtable 0x616CB4, CPerson RTTI 0x6160F8).
+  const DWORD personListInit[8] = {
+    0x616CB4u, 0u, 0u, 0u, 0u, 0u, 0xAu, 0x6160F8u
+  };
+  writePatch((LPVOID)listAddr, personListInit, sizeof(personListInit));
+
+  // 2. Upload 5 PE2-mapped multi-select code payloads to allocation base.
+  BYTE codeFilterCb[0x14] = {
+    0x8B, 0x44, 0x24, 0x04,             // mov eax, [esp+4]
+    0x8B, 0x00,                         // mov eax, [eax]
+    0xB9, 0x00, 0x00, 0x00, 0x00,       // mov ecx, listAddr
+    0x50,                               // push eax
+    0xB8, 0x10, 0x39, 0x47, 0x00,       // mov eax, 0x473910 (PE2 Contains)
+    0xFF, 0xD0,                         // call eax
+    0xC3                                // ret
+  };
+  writeLe32(codeFilterCb + 7, listAddr);
+  writePatch((LPVOID)filterCbAddr, codeFilterCb, sizeof(codeFilterCb));
+
+  BYTE codePickerHook[0x88] = {
+    0x56,                               // push esi
+    0x57,                               // push edi
+    0x55,                               // push ebp
+    0x53,                               // push ebx
+    0x8B, 0x74, 0x24, 0x18,             // mov esi, [esp+0x18]
+    0xBF, 0x00, 0x00, 0x00, 0x00,       // mov edi, listAddr
+    0x8B, 0x5C, 0x24, 0x14,             // mov ebx, [esp+0x14]
+    0x8B, 0x6E, 0x0C,                   // mov ebp, [esi+0x0C]
+    0x6A, 0x00,                         // push 0
+    0x68, 0x00, 0x00, 0x00, 0x00,       // push filterCbAddr
+    0x8B, 0xCE,                         // mov ecx, esi
+    0xB8, 0x40, 0x48, 0x47, 0x00,       // mov eax, 0x474840 (PE2 Sort)
+    0xFF, 0xD0,                         // call eax
+    0x8B, 0x44, 0x24, 0x10,             // mov eax, [esp+0x10]
+    0x3D, 0x10, 0x81, 0x4E, 0x00,       // cmp eax, 0x4E8110 (PE2 caller ret after 0x4E810B)
+    0x75, 0x24,                         // jne skip_cap
+    0x8B, 0x0D, 0xB4, 0x24, 0x24, 0x01, // mov ecx, ds:[0x12424B4] (PE2 ActiveForce*)
+    0x8B, 0x81, 0x88, 0x00, 0x00, 0x00, // mov eax, [ecx+0x88]
+    0x99,                               // cdq
+    0xB9, 0xB8, 0x0B, 0x00, 0x00,       // mov ecx, 0xBB8 (3000)
+    0xF7, 0xF1,                         // div ecx
+    0x3B, 0xC5,                         // cmp eax, ebp
+    0x7D, 0x0C,                         // jge skip_cap
+    0x8B, 0xE8,                         // mov ebp, eax
+    0x55,                               // push ebp
+    0x8B, 0xCF,                         // mov ecx, edi
+    0xB8, 0x80, 0x3C, 0x47, 0x00,       // mov eax, 0x473C80 (PE2 Truncate)
+    0xFF, 0xD0,                         // call eax
+    // skip_cap:
+    0x8B, 0x44, 0x24, 0x20,             // mov eax, [esp+0x20]
+    0x8B, 0x54, 0x24, 0x1C,             // mov edx, [esp+0x1C]
+    0x6A, 0x00,                         // push 0
+    0x6A, 0x01,                         // push 1
+    0x50,                               // push eax
+    0x52,                               // push edx
+    0x55,                               // push ebp
+    0x56,                               // push esi
+    0x57,                               // push edi
+    0xB8, 0x90, 0xDB, 0x57, 0x00,       // mov eax, 0x57DB90 (PE2 MultiSelectPicker)
+    0xFF, 0xD0,                         // call eax
+    0x83, 0xC4, 0x1C,                   // add esp, 0x1C
+    0x85, 0xC0,                         // test eax, eax
+    0x8B, 0x57, 0x0C,                   // mov edx, [edi+0x0C]
+    0x89, 0x15, 0x00, 0x00, 0x00, 0x00, // mov ds:[countAddr], edx
+    0x74, 0x08,                         // je done
+    0x8B, 0x4F, 0x04,                   // mov ecx, [edi+0x04]
+    0x8B, 0x41, 0x08,                   // mov eax, [ecx+0x08]
+    0x89, 0x03,                         // mov [ebx], eax
+    // done:
+    0x5B,                               // pop ebx
+    0x5D,                               // pop ebp
+    0x5F,                               // pop edi
+    0x5E,                               // pop esi
+    0xC3                                // ret
+  };
+  writeLe32(codePickerHook + 0x09, listAddr);
+  writeLe32(codePickerHook + 0x17, filterCbAddr);
+  writeLe32(codePickerHook + 0x75, countAddr);
+  writePatch((LPVOID)pickerHookAddr, codePickerHook, sizeof(codePickerHook));
+
+  BYTE codeClearHook[0x1A] = {
+    0x51,                               // push ecx
+    0xB9, 0x00, 0x00, 0x00, 0x00,       // mov ecx, listAddr
+    0xB8, 0x00, 0x69, 0x40, 0x00,       // mov eax, 0x406900 (PE2 RemoveAll)
+    0xFF, 0xD0,                         // call eax
+    0x33, 0xC0,                         // xor eax, eax
+    0xA3, 0x00, 0x00, 0x00, 0x00,       // mov ds:[countAddr], eax
+    0x59,                               // pop ecx
+    0xC3,                               // ret
+    0x00, 0x00, 0x00, 0x00              // selectedCount storage at countAddr
+  };
+  writeLe32(codeClearHook + 0x02, listAddr);
+  writeLe32(codeClearHook + 0x10, countAddr);
+  writePatch((LPVOID)clearHookAddr, codeClearHook, sizeof(codeClearHook));
+
+  BYTE codePerform[0x6E] = {
+    0xA1, 0x00, 0x00, 0x00, 0x00,       // mov eax, ds:[countAddr]
+    0x83, 0xF8, 0x01,                   // cmp eax, 1
+    0x7F, 0x0D,                         // jg multi_loop
+    0xB8, 0x00, 0x00, 0x00, 0x00,       // mov eax, clearHookAddr
+    0xFF, 0xD0,                         // call eax
+    0x68, 0x80, 0xBB, 0x48, 0x00,       // push 0x48BB80 (PE2 [ecx]->vtable[0x2C])
+    0xC3,                               // ret
+    // multi_loop:
+    0x55,                               // push ebp
+    0x57,                               // push edi
+    0x53,                               // push ebx
+    0xBD, 0xEC, 0x55, 0x55, 0x01,       // mov ebp, 0x15555EC (PE2 task list)
+    0x8B, 0x3D, 0x00, 0x00, 0x00, 0x00, // mov edi, ds:[listHeadAddr]
+    0x8B, 0x4F, 0x08,                   // mov ecx, [edi+0x08]
+    0x8B, 0x01,                         // mov eax, [ecx]
+    0xFF, 0x50, 0x34,                   // call [eax+0x34]
+    0x8D, 0x58, 0x34,                   // lea ebx, [eax+0x34]
+    // loop_iter:
+    0x8B, 0xCD,                         // mov ecx, ebp
+    0xB8, 0x00, 0x69, 0x40, 0x00,       // mov eax, 0x406900 (PE2 RemoveAll)
+    0xFF, 0xD0,                         // call eax
+    0x8B, 0x57, 0x08,                   // mov edx, [edi+0x08]
+    0x52,                               // push edx
+    0x8B, 0xCD,                         // mov ecx, ebp
+    0xB8, 0xE0, 0x3D, 0x47, 0x00,       // mov eax, 0x473DE0 (PE2 AddTail)
+    0xFF, 0xD0,                         // call eax
+    0x8B, 0xCE,                         // mov ecx, esi
+    0x8B, 0x06,                         // mov eax, [esi]
+    0xFF, 0x50, 0x2C,                   // call [eax+0x2C]
+    0x3B, 0x3D, 0x00, 0x00, 0x00, 0x00, // cmp edi, ds:[listHeadAddr]
+    0x75, 0x05,                         // jne advance
+    0xFF, 0x33,                         // push [ebx]
+    0x80, 0x23, 0xFE,                   // and byte ptr [ebx], 0xFE
+    // advance:
+    0x8B, 0x3F,                         // mov edi, [edi]
+    0x85, 0xFF,                         // test edi, edi
+    0x75, 0xD0,                         // jne loop_iter
+    0x58,                               // pop eax
+    0x24, 0x01,                         // and al, 1
+    0x08, 0x03,                         // or [ebx], al
+    0x5B,                               // pop ebx
+    0x5F,                               // pop edi
+    0x5D,                               // pop ebp
+    0x68, 0x00, 0x00, 0x00, 0x00,       // push clearHookAddr
+    0xC3                                // ret
+  };
+  writeLe32(codePerform + 0x01, countAddr);
+  writeLe32(codePerform + 0x0B, clearHookAddr);
+  writeLe32(codePerform + 0x21, listHeadAddr);
+  writeLe32(codePerform + 0x4F, listHeadAddr);
+  writeLe32(codePerform + 0x69, clearHookAddr);
+  writePatch((LPVOID)performAddr, codePerform, sizeof(codePerform));
+
+  BYTE codePerform2[0x34] = {
+    0xA1, 0x00, 0x00, 0x00, 0x00,       // mov eax, ds:[countAddr]
+    0x85, 0xC0,                         // test eax, eax
+    0x75, 0x06,                         // jne loop_init
+    0x68, 0x85, 0xBB, 0x48, 0x00,       // push 0x48BB85 (PE2 [ecx]->vtable[0x30])
+    0xC3,                               // ret
+    // loop_init:
+    0x57,                               // push edi
+    0x8B, 0x3D, 0x00, 0x00, 0x00, 0x00, // mov edi, ds:[listHeadAddr]
+    // loop_next:
+    0x8B, 0x57, 0x08,                   // mov edx, [edi+0x08]
+    0x89, 0x56, 0x40,                   // mov [esi+0x40], edx
+    0x8B, 0xCE,                         // mov ecx, esi
+    0xB8, 0x85, 0xBB, 0x48, 0x00,       // mov eax, 0x48BB85
+    0xFF, 0xD0,                         // call eax
+    0x8B, 0x3F,                         // mov edi, [edi]
+    0x85, 0xFF,                         // test edi, edi
+    0x75, 0xEB,                         // jne loop_next
+    0xB8, 0x00, 0x00, 0x00, 0x00,       // mov eax, clearHookAddr
+    0xFF, 0xD0,                         // call eax
+    0x5F,                               // pop edi
+    0xC3                                // ret
+  };
+  writeLe32(codePerform2 + 0x01, countAddr);
+  writeLe32(codePerform2 + 0x12, listHeadAddr);
+  writeLe32(codePerform2 + 0x2C, clearHookAddr);
+  writePatch((LPVOID)perform2Addr, codePerform2, sizeof(codePerform2));
+
+  // 3. Install virtual thunk [ecx]->vtable[0x30] at 0x48BB85 (in PE2 int3 padding).
+  static constexpr BYTE thunk48BB85[] = { 0x8B, 0x01, 0xFF, 0x60, 0x30 };
+  writePatch((LPVOID)0x48BB85u, thunk48BB85, sizeof(thunk48BB85));
+
+  // 4. Install execution hooks (SearchStop at 0x4FA950 -> jmp 0x4D31F0 [PE1 0x4E6270 -> jmp 0x4CB4A0],
+  //    SearchPerform, InvitePerform, PerformThunk2).
+  BYTE stopPatch[11] = {
+    0xE8, 0x00, 0x00, 0x00, 0x00,       // call clearHookAddr
+    0x68, 0xF0, 0x31, 0x4D, 0x00,       // push 0x4D31F0 (PE2 CDialog::OnCancel)
+    0xC3                                // ret
+  };
+  writeLe32(stopPatch + 1, clearHookAddr - (0x4FA950u + 5u));
+  writePatch((LPVOID)0x4FA950u, stopPatch, sizeof(stopPatch));
+  writeMovEcxEsiRelCall(0x48BF94u, performAddr);   // SearchPerform (7 bytes)
+  writeRelCall(0x49BD9Du, performAddr);            // InvitePerform (5 bytes, ecx=esi at 0x49BD9B)
+  writeMovEcxEsiRelCall(0x48BFF5u, perform2Addr);  // PerformThunk2 (7 bytes)
+
+  // 5. Redirect all 12 PE2 single-select dialog picker calls (call 0x57DA10) to pickerHookAddr.
+  static constexpr DWORD pe2DialogCallSites[] = {
+    0x4D751Bu, 0x4D8E2Eu, 0x4D912Bu, 0x4E36CBu,
+    0x4E464Bu, 0x4E810Bu, 0x4E972Bu, 0x4EA44Bu,
+    0x4EEB6Du, 0x4F4EA4u, 0x4F5B4Eu, 0x4F6A7Bu
+  };
+  for (DWORD callSite : pe2DialogCallSites)
+    writeRelCall(callSite, pickerHookAddr);
 }
 
 void Runtime2026::installNotificationBridge()
 {
-  const auto state = reinterpret_cast<std::uintptr_t>(state_.data());
-  UINT messageId;
-  char *patchCodeCursorAt41F848;
-  int patchIndexAt41F818;
-  if ( *(_DWORD *)(state + san9::layout2026::MessageId) == 0 )
+  if (field<DWORD>(san9::layout2026::MessageId) == 0)
+    field<DWORD>(san9::layout2026::MessageId) = registerRuntimeMessage(String);
+
+  const DWORD allocBase = field<DWORD>(san9::layout2026::AllocationBase);
+  if (allocBase == 0)
+    return;
+
+  const auto writeLe32 = [](BYTE *dst, DWORD value)
   {
-    messageId = registerRuntimeMessage(String);
-    *(_DWORD *)(state + san9::layout2026::MessageId) = messageId;
-  }
-  writePatch((LPVOID)0x43F7E4, stateBytes(san9::layout2026::OwnerWindow, 0xCu), 0xCu);
-  patchCodeCursorAt41F848 = (char *)&unk_41F848;
-  patchIndexAt41F818 = 0;
-  do
+    std::memcpy(dst, &value, sizeof(value));
+  };
+  const auto writeRelCall = [&](DWORD patchAddress, DWORD targetAddress)
   {
-    writePatch((LPVOID)dword_41F818[patchIndexAt41F818], patchCodeCursorAt41F848, dword_41F830[patchIndexAt41F818]);
-    patchCodeCursorAt41F848 += 16;
-    ++patchIndexAt41F818;
-  }
-  while ( (int)patchCodeCursorAt41F848 < (int)byte_41F8A8 );
+    const DWORD rel = targetAddress - (patchAddress + 5u);
+    const BYTE callPatch[5] = {
+      0xE8u,
+      static_cast<BYTE>(rel & 0xFFu),
+      static_cast<BYTE>((rel >> 8u) & 0xFFu),
+      static_cast<BYTE>((rel >> 16u) & 0xFFu),
+      static_cast<BYTE>((rel >> 24u) & 0xFFu)
+    };
+    writePatch((LPVOID)patchAddress, callPatch, sizeof(callPatch));
+  };
+
+  const DWORD notifyDataAddr      = allocBase + 0xB5A0u; // 12B: OwnerWindow, MessageId, CallbackReturnStub
+  const DWORD notifySendMsgAddr   = allocBase + 0xB5B0u; // 26B (0xB5B0..0xB5C9)
+  const DWORD changeInterfaceAddr = allocBase + 0xB5D0u; // 20B (0xB5D0..0xB5E3)
+  const DWORD updateEndAddr       = allocBase + 0xB5F0u; // 27B (0xB5F0..0xB60A)
+
+  writePatch((LPVOID)notifyDataAddr, stateBytes(san9::layout2026::OwnerWindow, 0xCu), 0xCu);
+
+  // 1. codeSendMsgPe2 (26B): NULL-HWND guarded USER32!SendMessageA via PE2 IAT [0x0060F3C4]
+  BYTE codeSendMsgPe2[26] = {
+    0xB8u, 0x00u, 0x00u, 0x00u, 0x00u, // [+0x01] mov eax, notifyDataAddr
+    0x83u, 0x38u, 0x00u, 0x74u, 0x0Du,
+    0x5Au, 0xFFu, 0x70u, 0x04u, 0xFFu, 0x30u, 0x52u,
+    0xFFu, 0x25u, 0xC4u, 0xF3u, 0x60u, 0x00u,
+    0xC2u, 0x08u, 0x00u
+  };
+  writeLe32(codeSendMsgPe2 + 0x01, notifyDataAddr);
+  writePatch((LPVOID)notifySendMsgAddr, codeSendMsgPe2, sizeof(codeSendMsgPe2));
+
+  // 2. codeChangeInterfacePe2 (20B): hooks PE2 0x0056E931, sends action=2, lParam=[esi+0x2C]
+  BYTE codeChangeInterfacePe2[20] = {
+    0x8Bu, 0xF1u, 0xFFu, 0x76u, 0x2Cu, 0x6Au, 0x02u,
+    0xB8u, 0x00u, 0x00u, 0x00u, 0x00u, // [+0x08] mov eax, notifySendMsgAddr
+    0xFFu, 0xD0u, 0x8Bu, 0x46u, 0x2Cu, 0x8Bu, 0xCEu, 0xC3u
+  };
+  writeLe32(codeChangeInterfacePe2 + 0x08, notifySendMsgAddr);
+  writePatch((LPVOID)changeInterfaceAddr, codeChangeInterfacePe2, sizeof(codeChangeInterfacePe2));
+  writeRelCall(0x56E931u, changeInterfaceAddr);
+
+  // 3. codeUpdateEndPe2 (27B): hooks PE2 0x00519FE1 & 0x0056D65E, calls PE2 0x0045E9C0, sends action=1, lParam=retVal
+  BYTE codeUpdateEndPe2[27] = {
+    0xFFu, 0x74u, 0x24u, 0x04u,
+    0xB8u, 0xC0u, 0xE9u, 0x45u, 0x00u, 0xFFu, 0xD0u,
+    0x83u, 0xC4u, 0x04u, 0x50u, 0x50u, 0x6Au, 0x01u,
+    0xB8u, 0x00u, 0x00u, 0x00u, 0x00u, // [+0x13] mov eax, notifySendMsgAddr
+    0xFFu, 0xD0u, 0x58u, 0xC3u
+  };
+  writeLe32(codeUpdateEndPe2 + 0x13, notifySendMsgAddr);
+  writePatch((LPVOID)updateEndAddr, codeUpdateEndPe2, sizeof(codeUpdateEndPe2));
+  writeRelCall(0x519FE1u, updateEndAddr);
+  writeRelCall(0x56D65Eu, updateEndAddr);
 }
 
 void Runtime2026::uploadInjectionPayloads()
 {
-  int *patchCodeCursorAt425870;
-  int patchIndexAt425840;
-  writePatch(dword_42F574, &codeCheckTroopPos, 0x9Bu);
-  writePatch(dword_42F0B4, &unk_42A048, 0x1Au);
-  writePatch(dword_42F520, &codeFastRelay, 0x8Bu);
-  writePatch(dword_42F550, &unk_4206A8, 0x1A1u);
-  writePatch(dword_42F548, &codeAntiAttackMinDefence2, 0xC7u);
-  writePatch(dword_42F500, &unk_421914, 0x13Eu);
-  writePatch(dword_42F4F0, &codeMaxAntiTroop, 0x47u);
-  writePatch(dword_42F4D0, &codeUndelCommandPerson, 0x19u);
-  writePatch(dword_42F4BC, &codeArrayImage, 0x23u);
-  writePatch(dword_42F4B8, &codeTroopExperience, 0x3Cu);
-  writePatch(dword_42F4AC, &codeSearchCondition, 0x51u);
-  writePatch(dword_42F494, &codeNotSureCaptive, 0x13u);
-  writePatch(dword_42F488, &codeNewForceSoldier, 0x1Au);
-  writePatch(dword_42F474, &codeSafeArriveDay, 0x14u);
-  writePatch(dword_42F478, &codeAttackMinMoney, 0x71u);
-  writePatch(dword_42F44C, &unk_422EE0, 0x18u);
-  writePatch(dword_422FD0, &codeCircleAttackBuilding, 0xFu);
-  writePatch(dword_42F510, &codeCheckGoOnAttack, 0xA2u);
-  writePatch(dword_42F414, &unk_423570, 0x1AEu);
-  writePatch(dword_42F400, &codeAddOfficialLoyaty, 0x26u);
-  writePatch(dword_42F3E4, &codeAdjustKiller, 0x55u);
-  writePatch(dword_42F3B8, &unk_424060, 0x6Bu);
-  writePatch(dword_42F408, &codeBeingBuild, 0x13u);
-  writePatch(dword_42F3BC, &codeAntiAttackWisdom, 0x60u);
-  writePatch(dword_42F3C4, &codeSelectAttackWisdom, 0x31u);
-  writePatch(dword_42F384, &codeDraftFailBug, 0x3Bu);
-  writePatch(dword_42F3A8, &unk_424310, 0x12u);
-  writePatch(dword_42F554, &codeCheckMinDefence, 0x23u);
-  writePatch(dword_42F41C, &codeRegardedBuildingOnAttack2, 0x4Eu);
-  writePatch(dword_42F370, &codeCheckPersonKillerLevel, 0x40u);
-  writePatch(dword_42F388, &codeLinkageKillerToDialog, 0x1Du);
-  writePatch(dword_42F35C, &codeGetArrayToWall, 0x21u);
-  writePatch(dword_42F348, &codeCheckTransportTask, 0x3Fu);
-  writePatch(dword_42F338, &unk_4251F4, 0x50u);
-  writePatch(dword_42F2C8, &unk_4253FC, 0x34u);
-  writePatch(dword_42F2B8, &codeMultiAlienate, 0x16u);
-  writePatch(dword_42F2AC, &codeGetOfficerType, 0x20u);
-  patchCodeCursorAt425870 = (int *)&unk_425870;
-  patchIndexAt425840 = 0;
-  do
-  {
-    writePatch((LPVOID)dword_425840[patchIndexAt425840], patchCodeCursorAt425870, dword_425858[patchIndexAt425840]);
-    patchCodeCursorAt425870 += 4;
-    ++patchIndexAt425840;
-  }
-  while ( (int)patchCodeCursorAt425870 < (int)dword_4258D0 );
-  writePatch(dword_42F28C, &codeMaxSoldierPush, 0x14u);
-  writePatch(dword_42F288, &unk_425C28, 0x18u);
-  writePatch(dword_42F284, &unk_425C80, 0x12u);
-  writePatch(dword_42F26C, &codeAttackRatioDoor, 0x35u);
-  writePatch(dword_42F25C, &codeTroopRetreat, 0x1Cu);
-  writePatch(dword_42F24C, &unk_42670C, 0x1Eu);
-  writePatch(dword_42F240, &codeGetArrayAttackRange, 0x30u);
-  writePatch(dword_42F22C, &codeCheckPlayerViewRange, 0x9Bu);
-  writePatch(dword_42F1DC, &codeAdjustAttackArray, 0x274u);
-  writePatch(dword_42F1C4, &codeCheckLongRangeArray, 0x24u);
-  writePatch(dword_42F1B0, &codeMoveGuardTroop, 0xBCu);
-  writePatch(dword_42F49C, &codeSoldierCommandKiller, 0x59u);
-  writePatch(dword_42F194, &codeYearTableInfo, 0x17u);
-  writePatch(dword_42F1BC, &codeWaterKillerProp, 0x4Eu);
-  writePatch(dword_42F214, &codeFalseGoalTroop, 0x1Au);
-  writePatch(dword_42F200, &codeDamageNumberDown, 0x1Au);
-  writePatch(dword_42F1F4, &codeHideSpecialState, 0x17u);
-  writePatch(dword_42F18C, &codeRetreatBuildingCondition, 0x10u);
-  writePatch(dword_42F234, &codeTestPlayerViewRange, 0x75u);
-  writePatch(dword_42F184, &codeClearSecondKillerPerson, 0xDu);
-  writePatch(dword_42F178, &codeJudgeAttackBuild, 0x2Fu);
-  writePatch(dword_42F15C, &codeMaxBusiness, 0x47u);
-  writePatch(dword_42F14C, &codeGetForceMilitaryPop, 0x28u);
-  writePatch(dword_42F138, &codePhaseErrorInvite, 0xAu);
-  writePatch(dword_42F128, &codeFightSubIncome, 0x64u);
-  writePatch(dword_42F118, &codeCheckDraftFood, 0x4Cu);
-  writePatch(dword_42F108, &codeGetMaxCaptive, 0x17u);
-  writePatch(dword_42F558, &codeAttackTroopCondition, 0x78u);
-  writePatch(dword_42F538, &unk_420A80, 0x64u);
-  writePatch(dword_42F52C, &codeRelayFailedDispatch, 0x146u);
-  writePatch(dword_42F53C, &unk_420A48, 0x36u);
-  writePatch(dword_42F518, &codeCheckAttackTroop, 0x6Bu);
-  writePatch(dword_42F4FC, &codeAdjustPersonPos, 0x85u);
-  writePatch(dword_42F4EC, &codeBuildingAntiAttackTroop, 0x34u);
-  writePatch(dword_42F544, &unk_420990, 0x2Eu);
-  writePatch(dword_42F4D4, &codeJiaXuOfficer, 0x54u);
-  writePatch(dword_42F4C8, &codeIntelligenceAbility, 0x1Eu);
-  writePatch(dword_42F4C0, &codeStoneStop, 0x7Du);
-  writePatch(dword_42F4A8, &codeSearchInvite, 0x29u);
-  writePatch(dword_42F484, &codeSubAntiTrick, 0x26u);
-  writePatch(dword_42F470, &codeGossipToPlayer, 0x13u);
-  writePatch(dword_42F45C, &codeFilterBuildingSoldier, 0x19u);
-  writePatch(dword_42F448, &unk_422F20, 0x38u);
-  writePatch(dword_42F440, &unk_423010, 0xD4u);
-  writePatch(dword_42F42C, &codeReserveAttackedBuilding, 0x1Cu);
-  writePatch(dword_42F028, &unk_42CD8C, 0x86u);
-  writePatch(dword_42F410, &unk_423748, 0x36u);
-  writePatch(dword_42F3FC, &unk_423910, 0x68u);
-  writePatch(dword_42F3E0, &unk_423D60, 0x2Au);
-  writePatch(dword_42F3B0, &unk_424258, 0x14u);
-  writePatch(dword_42F39C, &codeMaxBuildMoney, 0x31u);
-  writePatch(dword_42F3CC, &codeCheckWisdomAntitrap, 0x1Eu);
-  writePatch(dword_42F394, &unk_4245B0, 0x20u);
-  writePatch(dword_42F37C, &codeDraftMinFood, 0x13u);
-  writePatch(dword_42F3F8, &unk_4239B8, 0x16u);
-  writePatch(dword_42F460, &codePreBuildingSoldier3, 0xA2u);
-  writePatch(dword_42F434, &codeTestNotNullCity, 0x29u);
-  writePatch(dword_42F418, &codeRegardedBuildingOnAttack3, 0x34u);
-  writePatch(dword_42F36C, &codeJudgeKillerLinkage, 0x25u);
-  writePatch(dword_42F364, &codeMainForceDispatch, 0x55u);
-  writePatch(dword_42F358, &codeGetArrayToGarrison, 0x21u);
-  writePatch(dword_42F344, &unk_424DF0, 0x356u);
-  writePatch(dword_42F334, &unk_425270, 0x60u);
-  writePatch(dword_42F2C4, &codeCheckTransportBlock, 0xACu);
-  writePatch(dword_42F2B4, &codeTryInviteCaptive, 0x68u);
-  writePatch(dword_42F2A8, &codeCommandOfficerPara, 0x2Bu);
-  writePatch(dword_42F29C, &codeMaxPeopleHeartCmp, 0x27u);
-  writePatch(dword_42F2A4, &codeDeleteMaxOfficer, 0x12u);
-  writePatch(dword_42F280, &codeMaxSoldierCmp, 0x11u);
-  writePatch(dword_42F278, &codeAttackTroopSoldier, 0xEAu);
-  writePatch(dword_42F268, &codeTroopAtGoodPlace, 0x3Fu);
-  writePatch(dword_42F258, &codeSecondKiller, 0x198u);
-  writePatch(dword_42F248, &codeGetAntiAttackGarrison, 0x30Bu);
-  writePatch(dword_42F23C, &unk_426B40, 0xE0u);
-  writePatch(dword_42F228, &codePersonSmallDialog, 0x10u);
-  writePatch(dword_42F1D8, &codeGetArrayKillerPower, 0x6Cu);
-  writePatch(dword_42F1D0, &codeChaosLinkageFlag, 0x17u);
-  writePatch(dword_42F1C0, &codeChangeTroopCommand, 0x1Cu);
-  writePatch(dword_42F1A8, &codeUseBaramArray, 0x58u);
-  writePatch(dword_42F1A0, &codeWeakenLongRangeKiller, 0x48u);
-  writePatch(dword_42F1AC, &codeMonthTableInfo, 0x22u);
-  writePatch(dword_42F218, &codeGetInfoDistance, 0x6Cu);
-  writePatch(dword_42F210, &codeDisplayBuildingCondition, 0xB8u);
-  writePatch(dword_42F1FC, &codeGetPlayerForce, 0x1Bu);
-  writePatch(dword_42F20C, &codeGetBuildingViewState, 0x1Cu);
-  writePatch(dword_42F1E8, &codeAllocFreeTroop, 0x39u);
-  writePatch(dword_42F180, &codeSkipArriveDay, 0x1C9u);
-  writePatch(dword_42F174, &codeGetBuildSoldier, 0xA4u);
-  writePatch(dword_42F158, &codeIncome, 0x6Bu);
-  writePatch(dword_42F148, &codeGetForceStrength, 0x32u);
-  writePatch(dword_42F134, &codePlayerAutoProcess, 0x33u);
-  writePatch(dword_42F124, &codeLeaderInspire, 0xD1u);
-  writePatch(dword_42F114, &codeRetreatChangeArray, 0x1Bu);
+  // PE2 code caves are uploaded alongside their verified hooks in installCoreHooks(),
+  // installGameplayPatches(), and applyParameterPatches().
 }
 
 void Runtime2026::installGameplayPatches()
 {
+  // Section 1: Standalone fixed PE2 rules (Phase 1-2A/1-2B/1-2C).
+  {
+  // Phase 1-2A, 1-2B & 1-2C standalone fixed PE2 rules verified against San9WPK.exe.
+  // Note: CultivateMinPoliticsAddr and SearchMinPoliticsAddr both point to 0x4BDE27; PE1 wrote
+  // CultivateMinPolitics (35) then SearchMinPolitics (60) to the same byte, so we write 60 once.
+  // All standalone and coupled Phase 1-2 fixed PE2 rules are now active (including YearTableInvalidFlag,
+  // CommandOfficerEndFlag, IntelligenceOfficerEndFlag, NotGetPersonQuota, GoalNullCity,
+  // AntiAttackAssistant, and TroopFromBuilding).
+  struct FixedRulePatch {
+    DWORD addressOffset;
+    DWORD valueOffset;
+    SIZE_T size;
+  };
+  static constexpr FixedRulePatch kFixedRulePatches[] = {
+    // Phase 1-2A: experience + base thresholds
+    { san9::injection2026::BurnExperienceAddr, san9::injection2026::BurnExperienceCode, 4u },
+    { san9::injection2026::RobExperienceAddr, san9::injection2026::RobExperienceCode, 4u },
+    { san9::injection2026::ReinforceExperienceAddr, san9::injection2026::ReinforceExperienceCode, 4u },
+    { san9::injection2026::TrainExperienceAddr, san9::injection2026::TrainExperienceCode, 4u },
+    { san9::injection2026::RepairExperienceAddr, san9::injection2026::RepairExperienceCode, 4u },
+    { san9::injection2026::BuildExperienceAddr, san9::injection2026::BuildExperienceCode, 1u },
+    { san9::injection2026::SearchMinPoliticsAddr, san9::injection2026::SearchMinPolitics, 1u },
+    { san9::injection2026::OfficerBasicCommandAddr, san9::injection2026::OfficerBasicCommand, 1u },
+    { san9::injection2026::OfficerBasicIntAddr, san9::injection2026::OfficerBasicInt, 4u },
+    { san9::injection2026::CounselorMinCandidateAddr, san9::injection2026::CounselorMinCandidate, 1u },
+    { san9::injection2026::SaveBaseAddr, san9::injection2026::SaveBase, 1u },
+    { san9::injection2026::GameEndYearAddr, san9::injection2026::GameEndYear, 4u },
+    // Phase 1-2B: strategy intelligence experience + trick/loyalty/skill rules
+    { san9::injection2026::AlienateIntelligenceAddr, san9::injection2026::AlienateIntelligenceCode, 1u },
+    { san9::injection2026::GossipIntelligenceAddr, san9::injection2026::GossipIntelligenceCode, 1u },
+    { san9::injection2026::InspireIntelligenceAddr, san9::injection2026::InspireIntelligenceCode, 1u },
+    { san9::injection2026::CheatIntelligenceAddr, san9::injection2026::CheatIntelligenceCode, 1u },
+    { san9::injection2026::DisorderIntelligenceAddr, san9::injection2026::DisorderIntelligenceCode, 1u },
+    { san9::injection2026::ChaosDayAddr, san9::injection2026::ChaosDayCoef, 4u },
+    { san9::injection2026::LowerTrickAddr, san9::injection2026::LowerTrickCoef, 1u },
+    { 6480u, 6484u, 1u },
+    { san9::injection2026::LowerTrapAddr, san9::injection2026::LowerTrickCoef, 1u },
+    { san9::injection2026::AlienateForceNameAddr, san9::injection2026::AlienateForceName, 1u },
+    { 6740u, 6744u, 1u },
+    { 6752u, san9::injection2026::GossipSubLoyalty, 1u },
+    { san9::injection2026::InviteSubLoyatyAddr, san9::injection2026::InviteSubLoyaty, 1u },
+    { san9::injection2026::FootAntiElephantAddr, san9::injection2026::FootAntiElephant, 4u },
+    { san9::injection2026::ShowCelueKillerAddr, san9::injection2026::ShowCelueKiller, 4u },
+    { san9::injection2026::EnableSecondKillerAddr, san9::injection2026::EnableSecondKiller, 1u },
+    // Phase 1-2C: dispatch, AI target selection, defense & combat behavior rules
+    { san9::injection2026::DispatchArrayAddr, san9::injection2026::DispatchArray, 1u },
+    { san9::injection2026::DispatchShipAddr, san9::injection2026::DispatchShip, 1u },
+    { san9::injection2026::AntiAttackMinSoldierdAddr, san9::injection2026::AntiAttackMinSoldier, 4u },
+    { san9::injection2026::AntiAttackBarbarismAddr, san9::injection2026::AntiAttackBarbarism, 1u },
+    { san9::injection2026::AntiMinTroopSoldierAddr, san9::injection2026::AntiMinTroopSoldier, 4u },
+    { san9::injection2026::InspireMaxVigourAddr, san9::injection2026::InspireMaxVigour, 1u },
+    { san9::injection2026::NullBulidingDangerAddr, san9::injection2026::NullBulidingDanger, 1u },
+    { san9::injection2026::AvoidNearCityAddr, san9::injection2026::AvoidNearCity, 2u },
+    { san9::injection2026::RetreatMinVigourAddr, san9::injection2026::RetreatMinVigour, 1u },
+    { san9::injection2026::SelectCleverKillerAddr, san9::injection2026::SelectCleverKiller, 1u },
+    { san9::injection2026::SameForceTroopAddr, san9::injection2026::SameForceTroop, 1u },
+    { san9::injection2026::SameForceTroopAddr2, san9::injection2026::SameForceTroop, 1u },
+    { san9::injection2026::AttackIgnoreAntitrapAddr, san9::injection2026::AttackIgnoreAntitrap, 1u },
+    { san9::injection2026::HomeForceDoorAddr, san9::injection2026::HomeForceDoor, 1u },
+    { san9::injection2026::AvoidInduceMaxDayAddr, san9::injection2026::AvoidInduceMaxDay, 1u },
+    { san9::injection2026::GetTroopGoalBugAddr, san9::injection2026::GetTroopGoalBug, 4u },
+    { san9::injection2026::GoalToSourceDamageAddr, san9::injection2026::GoalToSourceDamage, 1u },
+    { san9::injection2026::BadBrothersArrayEndAddr, san9::injection2026::BadBrothersArrayEnd, 4u },
+    { san9::injection2026::FalseAntiTroopAddr, san9::injection2026::ExternalAntiTroop, 4u },
+    { san9::injection2026::DisorderAntiTroopAddr, san9::injection2026::InternalAntiTroop, 4u },
+    { san9::injection2026::DeclareAttackTroopAddr, san9::injection2026::DeclareAttackTroop, 1u },
+    { san9::injection2026::LvbuAttackDoorAddr, san9::injection2026::LvbuAttackDoor, 1u },
+    { san9::injection2026::TroopGoalBuildingAddr, san9::injection2026::TroopGoalBuilding, 4u },
+    { san9::injection2026::TransportGoalInfoAddr, san9::injection2026::TransportGoalInfo, 4u },
+    { san9::injection2026::NoarrayToBuildingAddr, san9::injection2026::NoarrayToBuilding, 1u },
+    { san9::injection2026::NoarrayToBuildingAddr2, san9::injection2026::NoarrayToBuilding, 1u },
+    { san9::injection2026::SearchNoResultAddr, san9::injection2026::SearchNoResult, 1u },
+    { san9::injection2026::AttackBuildForceAddr, san9::injection2026::AttackBuildForce, 1u },
+    { san9::injection2026::BuildMaxArriveDayAddr, san9::injection2026::BuildMaxArriveDay, 1u },
+    { san9::injection2026::BuildMinBuildingAddr, san9::injection2026::BuildMinBuilding, 1u },
+    { san9::injection2026::UpdateGoalForceAddr, san9::injection2026::UpdateGoalForce, 1u },
+    { san9::injection2026::UpdateGoalPropAddr, san9::injection2026::UpdateGoalProp, 1u },
+    // Phase 2C-3B2B: final 2 coupled Phase 1-2 fixed rules
+    { 6504u, 6508u, 4u }, // AntiAttackAssistant (PE2 0x004AA322: pop eax; pop eax; jmp +1)
+    { san9::injection2026::TroopFromBuildingAddr, san9::injection2026::TroopFromBuilding, 4u }, // PE2 0x004C39F0 -> 0x00426BB0
+  };
   const auto state = reinterpret_cast<std::uintptr_t>(state_.data());
-  LPVOID *patchDescriptorCursorAt422918;
-  int patchIndexAt4258D0;
-  int patchIndexAt428000;
-  int patchIndexAt42C134;
-  int patchIndexAt42CA78;
-  int patchIndexAt42CADC;
-  int patchIndexAt42CB74;
-  const DWORD initializationValue = 1;
-  writeDescriptorRange(0x42CF68u, 7, PatchSource2026::CompanionAddress);
-
-  writeDescriptorRange(0x41FA58u, 6, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x41F960u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x41FB68u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x422390u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x422368u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x41FBA8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x41FBD0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x41FC10u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x41FC50u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x41FC90u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x41FD18u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x41FDC0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x41FE18u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x41FE70u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x41FF00u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x421518u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x421700u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x421D20u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x41FF98u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x41FFF0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4200A0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4200C8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x420690u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x420190u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4204F8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x420400u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x420428u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x420450u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x420478u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4204A0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x420298u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4205A0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x420530u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x420640u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x420AF8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x420860u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x420A30u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x420B68u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x420BD0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x420C88u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x424BB0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x420CF8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x420E68u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x420EB8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x420F70u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x420FE0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4210D8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x421168u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x421180u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x421080u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4215F0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x421628u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x421668u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x421740u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x421868u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x421890u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x421A68u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x421B18u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x421B70u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x421BC8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x421C38u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x422B48u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x421E90u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x421EE8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x421F88u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x422008u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x422050u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x422078u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x422118u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4220A0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4220C8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x422158u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x422208u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x421D68u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x421DC0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x422300u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4222B0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x421F28u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429120u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4223C8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x422468u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4224E0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x422538u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x422580u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4225B8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x422610u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x422708u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4227A8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x422880u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4211A0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4211B8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4211D0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4211E8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x421200u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x421218u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x422838u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4228D0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4228F8u, PatchSource2026::CompanionAddress);
-  patchDescriptorCursorAt422918 = (LPVOID *)&unk_422918;
-  do
-  {
-    writePatch(*patchDescriptorCursorAt422918, &unk_422910, 4u);
-    ++patchDescriptorCursorAt422918;
+  for (const auto &patch : kFixedRulePatches) {
+    writePatch(*(LPVOID *)(state + patch.addressOffset), stateBytes(patch.valueOffset, patch.size), patch.size);
   }
-  while ( (int)patchDescriptorCursorAt422918 < (int)&dword_422948 );
-  writeDescriptor(0x422958u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4229D0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x422A70u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x422AC0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x422CC0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x422D48u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x422E78u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x422F08u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x422F68u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x422EC8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x422FB8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x422FF8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4230F8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x423190u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x42B5B0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x423218u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x423338u, PatchSource2026::CompanionAddress);
-
-  writeDescriptorRange(0x42CE38u, 2, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x423DD8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x423390u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x423730u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x423790u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4237D0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x423870u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4238A8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4238F8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4239A0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x423CF0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x423E58u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4240E0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x424280u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4242F8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x424450u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4244A8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x423810u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x424108u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4244E8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x424548u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4241F8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x424218u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x423E90u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x423F08u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x423FC0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x424048u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x424598u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x423F68u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4245E0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x424638u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x424738u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x424858u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x424940u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x424A38u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x424338u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4239E0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x423A18u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x423A50u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x422D80u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x423270u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x423480u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4234F8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x423558u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x424AA0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x424AF0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x424688u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x424B30u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4246D0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x424C30u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x424C80u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x424CC0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x424D70u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x425590u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x424DD8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x425158u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x425258u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4252E0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x425328u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x424778u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4247A0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4247C8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4247F0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x424818u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x425440u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x425518u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4255D0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x425610u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x425728u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x425798u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4257D8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x425828u, PatchSource2026::CompanionAddress);
-  for ( patchIndexAt4258D0 = 0; patchIndexAt4258D0 < 2; ++patchIndexAt4258D0 )
-  {
-    writePatch((LPVOID)dword_4258D0[patchIndexAt4258D0], (char *)&unk_425900 + dword_4258E0[patchIndexAt4258D0], dword_4258D8[patchIndexAt4258D0]);
+  writePatch((LPVOID)(*(_DWORD *)(state + san9::injection2026::BuildMinBuildingAddr) - 32u),
+             stateBytes(san9::injection2026::BuildMinBuilding, 1u), 1u);
+  // FootAntiElephant companion calculation at PE2 0x507857 (PE1 0x4FEB44 / dword_424240):
+  // replaces `pop edi; pop esi; mov eax, 0xf` (7 bytes) with `sub al, 4; sub eax, edi; pop edi; pop esi; nop`.
+  static constexpr BYTE kFootAntiElephantCalcPe2[7] = { 0x2Cu, 0x04u, 0x2Bu, 0xC7u, 0x5Fu, 0x5Eu, 0x90u };
+  writePatch((LPVOID)0x507857u, kFootAntiElephantCalcPe2, sizeof(kFootAntiElephantCalcPe2));
   }
-  writeDescriptor(0x425980u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4259A8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4259D0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4259F8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x425A38u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x425A88u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x425AB0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x425AD8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x425B00u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x425B40u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x425B68u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x425BA8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x425BE8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x425C10u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x425C48u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x425C68u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x425CA0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x425CC0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x425D00u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x425D70u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x425E88u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x425F70u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x426028u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x426088u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4260F0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x426310u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x426528u, PatchSource2026::CompanionAddress);
 
-  writeDescriptorRange(0x426690u, 5, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x426740u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x426B28u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x426CA0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x426E28u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x426E68u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x426FD0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4274B0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x427890u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4278B8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4278E0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x427990u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429900u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x427B18u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x427B40u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429940u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x427B88u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x427C70u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x427D68u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x427DF8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x427EE0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x427F20u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x427CC0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x427FB8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x427928u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x426ED0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x426FA8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4270B0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x427138u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x427160u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x420038u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x426EF8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4271E0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x427228u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x427288u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4272C8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x427FE8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x427308u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x427348u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x427370u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4273D8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x427468u, PatchSource2026::CompanionAddress);
-  for ( patchIndexAt428000 = 0; patchIndexAt428000 < 5; ++patchIndexAt428000 )
+  // Section 2: Standalone PE2 bug-fix hooks (Phase 2A).
   {
-    writePatch((LPVOID)dword_428000[patchIndexAt428000], (char *)&unk_42803C + dword_428028[patchIndexAt428000], dword_428014[patchIndexAt428000]);
-  }
-  writeDescriptor(0x428118u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x428150u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x428348u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x428420u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x428478u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x428658u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x428678u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x428710u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4287B0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x428830u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x428850u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x428870u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x428890u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4288B8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4288E0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4289C8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x428A18u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x428CA8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x428D38u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x428D58u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x428D78u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x423B20u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x428ED0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x428BC0u, PatchSource2026::CompanionAddress);
-  writePatch(off_428F30, sourceVA(off_428F38, dword_428F34), dword_428F34);
-  writeDescriptor(0x428FC0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429090u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4290D0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4291B0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4292D0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429360u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4293B8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4293F8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429488u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4294B0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4294D8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4295F8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429678u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429710u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429780u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4298A0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x42B500u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x42B528u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x42B540u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x42B568u, PatchSource2026::CompanionAddress);
-
-  writeDescriptorRange(0x42B690u, 3, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x42B778u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x42B810u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x42B838u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x42B878u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x42BDC8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x42BF90u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x42C058u, PatchSource2026::CompanionAddress);
-  for ( patchIndexAt42C134 = 0; patchIndexAt42C134 < 6; ++patchIndexAt42C134 )
+  // Phase 2A standalone PE2 bug-fix code caves & inline patches (allocBase + 0x9000..0x90FF).
+  // Note: Wa/Matsuura (倭/末芦) relay point crash (PE1 0x4F573B, docs/optimizations.md §5) is
+  // already absent in PE2 (0x4FE2AE..0x4FE2D4 has no Wa/Matsuura special restriction block).
+  if (const DWORD allocBase = field<DWORD>(san9::layout2026::AllocationBase); allocBase != 0)
   {
-    writePatch((LPVOID)dword_42C134[patchIndexAt42C134], (char *)&unk_42C17C + dword_42C164[patchIndexAt42C134], dword_42C14C[patchIndexAt42C134]);
+
+    const auto writeRelCall = [&](DWORD patchAddress, DWORD targetAddress)
+    {
+      const DWORD rel = targetAddress - (patchAddress + 5u);
+      const BYTE callPatch[5] = {
+        0xE8u,
+        static_cast<BYTE>(rel & 0xFFu),
+        static_cast<BYTE>((rel >> 8u) & 0xFFu),
+        static_cast<BYTE>((rel >> 16u) & 0xFFu),
+        static_cast<BYTE>((rel >> 24u) & 0xFFu)
+      };
+      writePatch((LPVOID)patchAddress, callPatch, sizeof(callPatch));
+    };
+
+    // 1. Load-game building type preload before soldier setter (docs/optimizations.md §10).
+    // PE2 Building::Load (0x438FE0): edi=Building*, esi=SaveCursor*, eax=soldierCount at 0x438FF9.
+    const DWORD loadTypeAddr = allocBase + 0x9000u;
+    static constexpr BYTE codeLoadBuildingTypePe2[23] = {
+      0x8Bu, 0xE8u,                         // mov ebp, eax (save soldier count)
+      0x8Bu, 0x06u,                         // mov eax, [esi] (SaveCursor->ptr)
+      0x0Fu, 0xB6u, 0x40u, 0x17u,           // movzx eax, byte ptr [eax+0x17]
+      0x50u,                                // push eax
+      0xB8u, 0x00u, 0x6Au, 0x45u, 0x00u,    // mov eax, 0x456A00 (PE2 GetBuildingTypeById)
+      0xFFu, 0xD0u,                         // call eax
+      0x83u, 0xC4u, 0x04u,                  // add esp, 4
+      0x89u, 0x47u, 0x48u,                  // mov [edi+0x48], eax
+      0xC3u                                 // ret (eax=[edi+0x48], ebp=soldierCount)
+    };
+    writePatch((LPVOID)loadTypeAddr, codeLoadBuildingTypePe2, sizeof(codeLoadBuildingTypePe2));
+    writeRelCall(0x438FF9u, loadTypeAddr);
+
+    // 2. Search mediation event (賊歸順) failure uninitialized soldier reward fix (docs/optimizations.md §12).
+    // PE2 0x58F472, 0x58F4A5, 0x58F594, 0x58F5B3 (PE1 0x42CADC[0..3], +0xD8B0).
+    static constexpr BYTE kMediationPatch1[1] = { 0x7Du };
+    static constexpr BYTE kMediationPatch2[25] = {
+      0x2Bu, 0x85u, 0x88u, 0x00u, 0x00u, 0x00u, 0x7Fu, 0x02u,
+      0x33u, 0xC0u, 0x8Bu, 0x7Eu, 0x4Cu, 0x3Bu, 0xC7u, 0x7Eu,
+      0x02u, 0x8Bu, 0xC7u, 0x89u, 0x46u, 0x4Cu, 0x83u, 0xECu, 0x08u
+    };
+    static constexpr BYTE kMediationPatch3[17] = {
+      0x83u, 0xF8u, 0x02u, 0x0Fu, 0x8Fu, 0xA7u, 0x00u, 0x00u,
+      0x00u, 0x8Bu, 0x4Eu, 0x40u, 0x6Au, 0x02u, 0x48u, 0x7Eu, 0x0Eu
+    };
+    static constexpr BYTE kMediationPatch4[8] = {
+      0x39u, 0x7Eu, 0x48u, 0x75u, 0x7Cu, 0x39u, 0x7Eu, 0x44u
+    };
+    writePatch((LPVOID)0x58F472u, kMediationPatch1, sizeof(kMediationPatch1));
+    writePatch((LPVOID)0x58F4A5u, kMediationPatch2, sizeof(kMediationPatch2));
+    writePatch((LPVOID)0x58F594u, kMediationPatch3, sizeof(kMediationPatch3));
+    writePatch((LPVOID)0x58F5B3u, kMediationPatch4, sizeof(kMediationPatch4));
+
+    // 3. 5-slot rotating autosave mapped to user slots 36-40: D_Sav035.S9..D_Sav039.S9 (docs/optimizations.md §22).
+    const DWORD autoSaveAddr = allocBase + 0x9020u;
+    static constexpr BYTE codeAutoSaveDocnamePe2[21] = {
+      0xC7u, 0x46u, 0x02u, 0x53u, 0x61u, 0x76u, 0x30u, // mov dword ptr [esi+2], "Sav0"
+      0xC6u, 0x46u, 0x06u, 0x33u,                      // mov byte ptr [esi+6], '3'
+      0x80u, 0x46u, 0x07u, 0x05u,                      // add byte ptr [esi+7], 5 ('0'..'4' -> '5'..'9')
+      0x68u, 0x80u, 0x7Bu, 0x45u, 0x00u,               // push 0x457B80 (PE2 SavePathBuilder)
+      0xC3u                                            // ret
+    };
+    writePatch((LPVOID)autoSaveAddr, codeAutoSaveDocnamePe2, sizeof(codeAutoSaveDocnamePe2));
+    writeRelCall(0x45ED8Au, autoSaveAddr);
+
+    // 4. Player executing ordinary captive deducts base prestige (docs/optimizations.md §24).
+    // PE2 0x49142B: ecx=[esi+0x40] (executed Person*), ebx=executing Force*.
+    const DWORD killPrestigeAddr = allocBase + 0x9040u;
+    static constexpr BYTE codeKillSubPrestigePe2[46] = {
+      0xB8u, 0xF0u, 0xF9u, 0x44u, 0x00u,    // mov eax, 0x44F9F0 (Person::GetMaxAbility)
+      0xFFu, 0xD0u,                         // call eax
+      0x99u,                                // cdq
+      0x6Au, 0x0Cu,                         // push 12
+      0x59u,                                // pop ecx
+      0xF7u, 0xF9u,                         // idiv ecx
+      0x3Cu, 0x02u,                         // cmp al, 2
+      0x7Du, 0x02u,                         // jge +2
+      0xB0u, 0x02u,                         // mov al, 2
+      0x50u,                                // push eax
+      0x8Bu, 0xCBu,                         // mov ecx, ebx
+      0xB8u, 0x20u, 0x11u, 0x44u, 0x00u,    // mov eax, 0x441120 (Force::SubBasePrestige)
+      0xFFu, 0xD0u,                         // call eax
+      0x6Au, 0x01u,                         // push 1
+      0x8Bu, 0xCBu,                         // mov ecx, ebx
+      0xB8u, 0x20u, 0x56u, 0x44u, 0x00u,    // mov eax, 0x445620 (Force::RecalcPrestige)
+      0xFFu, 0xD0u,                         // call eax
+      0x68u, 0xD0u, 0x44u, 0x57u, 0x00u,    // push 0x5744D0 (FormatDialogMessage)
+      0xC3u                                 // ret
+    };
+    writePatch((LPVOID)killPrestigeAddr, codeKillSubPrestigePe2, sizeof(codeKillSubPrestigePe2));
+    writeRelCall(0x49142Bu, killPrestigeAddr);
+
+    // 5. Stop-task loop bug fix (codeStopTaskBug): Visit, Cultivate, Repair, Train, Commerce.
+    // In all 5 PE2 AI domestic loops, edi=this and loop head `lea ecx, [edi+0x44]` is at (site+5) - 105.
+    const DWORD stopTaskAddr = allocBase + 0x9080u;
+    static constexpr BYTE codeStopTaskBugPe2[23] = {
+      0xB8u, 0xB0u, 0x61u, 0x47u, 0x00u,    // mov eax, 0x4761B0 (CPersonList::~CPersonList)
+      0xFFu, 0xD0u,                         // call eax
+      0x83u, 0x7Fu, 0x50u, 0x00u,           // cmp dword ptr [edi+0x50], 0
+      0x75u, 0x01u,                         // jne skip_next_building
+      0xC3u,                                // ret
+      // skip_next_building:
+      0x58u,                                // pop eax (ret_addr = site + 5)
+      0x53u,                                // push ebx (restore ebx push before loop's pop ebx)
+      0x05u, 0x97u, 0xFFu, 0xFFu, 0xFFu,    // add eax, -105 (0xFFFFFF97 -> lea ecx, [edi+0x44])
+      0x50u,                                // push eax
+      0xC3u                                 // ret
+    };
+    writePatch((LPVOID)stopTaskAddr, codeStopTaskBugPe2, sizeof(codeStopTaskBugPe2));
+    static constexpr DWORD kStopTaskSitesPe2[5] = {
+      0x4B1B9Fu, // Visit
+      0x4B24BFu, // Cultivate
+      0x4B2A8Fu, // Repair
+      0x4B508Fu, // Train
+      0x4BA9DFu  // Commerce
+    };
+    for (DWORD site : kStopTaskSitesPe2)
+      writeRelCall(site, stopTaskAddr);
   }
-  writeDescriptor(0x42C550u, PatchSource2026::CompanionAddress);
-  writePatch(off_42C5A8, sourceVA(off_42C5B0, dword_42C5AC), dword_42C5AC);
-  writeDescriptor(0x42C600u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x42C930u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x42C9B8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x42CA00u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x42CA60u, PatchSource2026::CompanionAddress);
-  for ( patchIndexAt42CA78 = 0; patchIndexAt42CA78 < 3; ++patchIndexAt42CA78 )
-  {
-    writePatch((LPVOID)dword_42CA78[patchIndexAt42CA78], (char *)&unk_42CA9C + dword_42CA90[patchIndexAt42CA78], dword_42CA84[patchIndexAt42CA78]);
   }
-  for ( patchIndexAt42CADC = 0; patchIndexAt42CADC < 4; ++patchIndexAt42CADC )
-  {
-    writePatch((LPVOID)dword_42CADC[patchIndexAt42CADC], (char *)&unk_42CB0C + dword_42CAFC[patchIndexAt42CADC], dword_42CAEC[patchIndexAt42CADC]);
-  }
-  for ( patchIndexAt42CB74 = 0; patchIndexAt42CB74 < 4; ++patchIndexAt42CB74 )
-  {
-    writePatch((LPVOID)dword_42CB74[patchIndexAt42CB74], (char *)&unk_42CBA4 + dword_42CB94[patchIndexAt42CB74], dword_42CB84[patchIndexAt42CB74]);
-  }
-  writeDescriptor(0x42CC78u, PatchSource2026::CompanionAddress);
 
-  writeDescriptorRange(0x42CD40u, 3, PatchSource2026::CompanionAddress);
-
-  writeDescriptorRange(0x42D0C0u, 3, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x42D1A0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x42D1C8u, PatchSource2026::CompanionAddress);
-
-  writeDescriptorRange(0x42D338u, 23, PatchSource2026::CompanionAddress);
-
-  writeDescriptorRange(0x42D7B8u, 17, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x42A080u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x42A118u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x42A140u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x42A1A0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429E78u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429EA0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429EC8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429EF0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429F18u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429F40u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429F68u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429F90u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429FB8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429FE0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x42A008u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x42A030u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429AA8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429AD0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429AF8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429B20u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429B48u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429B70u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429B98u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429BC0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429BE8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429C10u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429C38u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429C60u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429C88u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429CB0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429CD8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429D00u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x429DB0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x41F8E0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x41F908u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x41F8B8u, PatchSource2026::CompanionAddress);
-  writePatch(*(LPVOID *)(state + 6440), &initializationValue, 1u);
-  writeDescriptor(0x42A560u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x42A5C0u, PatchSource2026::CompanionAddress);
-  writePatch(off_42AFA0, sourceVA(off_42AFA8, dword_42AFA4), dword_42AFA4);
-  writeDescriptor(0x42B1B0u, PatchSource2026::CompanionAddress);
-  writePatch(off_42B278, sourceVA(off_42B280, dword_42B27C), dword_42B27C);
-  writePatch(off_42B2A0, sourceVA(off_42B2A8, dword_42B2A4), dword_42B2A4);
-  writePatch(off_42B388, sourceVA(off_42B390, dword_42B38C), dword_42B38C);
-  writePatch(off_42B3B0, sourceVA(off_42B3B8, dword_42B3B4), dword_42B3B4);
-  writePatch(off_42B3D8, sourceVA(off_42B3E0, dword_42B3DC), dword_42B3DC);
-  writeDescriptor(0x41F988u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x421788u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4217B8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4217E8u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x424240u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x424360u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x4243E0u, PatchSource2026::CompanionAddress);
-  writeDescriptor(0x424408u, PatchSource2026::CompanionAddress);
-  captureGameBytes(addressOf(dword_4253B4), addressOf(off_4253BC), dword_4253B8);
-  writeDescriptor(0x4253A8u, PatchSource2026::CompanionAddress);
-  writePatch(dword_4253C0, &codeGetPersonFriendship, 0x38u);
-  writeDescriptor(0x427188u, PatchSource2026::CompanionAddress);
-  writePatch(*(LPVOID *)(state + san9::injection2026::BurnExperienceAddr), stateBytes(san9::injection2026::BurnExperienceCode, 4u), 4u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::RobExperienceAddr), stateBytes(san9::injection2026::RobExperienceCode, 4u), 4u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::ReinforceExperienceAddr), stateBytes(san9::injection2026::ReinforceExperienceCode, 4u), 4u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::TrainExperienceAddr), stateBytes(san9::injection2026::TrainExperienceCode, 4u), 4u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::RepairExperienceAddr), stateBytes(san9::injection2026::RepairExperienceCode, 4u), 4u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::CultivateMinPoliticsAddr), stateBytes(san9::injection2026::CultivateMinPolitics, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::DispatchArrayAddr), stateBytes(san9::injection2026::DispatchArray, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::DispatchShipAddr), stateBytes(san9::injection2026::DispatchShip, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::ChaosDayAddr), stateBytes(san9::injection2026::ChaosDayCoef, 4u), 4u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::LowerTrickAddr), stateBytes(san9::injection2026::LowerTrickCoef, 1u), 1u);
-  writePatch(*(LPVOID *)(state + 6480), stateBytes(6484, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::LowerTrapAddr), stateBytes(san9::injection2026::LowerTrickCoef, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::AlienateIntelligenceAddr), stateBytes(san9::injection2026::AlienateIntelligenceCode, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::GossipIntelligenceAddr), stateBytes(san9::injection2026::GossipIntelligenceCode, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::InspireIntelligenceAddr), stateBytes(san9::injection2026::InspireIntelligenceCode, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::CheatIntelligenceAddr), stateBytes(san9::injection2026::CheatIntelligenceCode, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::DisorderIntelligenceAddr), stateBytes(san9::injection2026::DisorderIntelligenceCode, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::BuildExperienceAddr), stateBytes(san9::injection2026::BuildExperienceCode, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::AntiAttackMinSoldierdAddr), stateBytes(san9::injection2026::AntiAttackMinSoldier, 4u), 4u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::AntiAttackBarbarismAddr), stateBytes(san9::injection2026::AntiAttackBarbarism, 1u), 1u);
-  writePatch(*(LPVOID *)(state + 6504), stateBytes(6508, 4u), 4u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::AlienateForceNameAddr), stateBytes(san9::injection2026::AlienateForceName, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::AntiMinTroopSoldierAddr), stateBytes(san9::injection2026::AntiMinTroopSoldier, 4u), 4u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::SaveBaseAddr), stateBytes(san9::injection2026::SaveBase, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::OfficerBasicCommandAddr), stateBytes(san9::injection2026::OfficerBasicCommand, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::OfficerBasicIntAddr), stateBytes(san9::injection2026::OfficerBasicInt, 4u), 4u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::SearchMinPoliticsAddr), stateBytes(san9::injection2026::SearchMinPolitics, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::FootAntiElephantAddr), stateBytes(san9::injection2026::FootAntiElephant, 4u), 4u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::InspireMaxVigourAddr), stateBytes(san9::injection2026::InspireMaxVigour, 1u), 1u);
-  writePatch(*(LPVOID *)(state + 6740), stateBytes(6744, 1u), 1u);
-  writePatch(*(LPVOID *)(state + 6752), stateBytes(san9::injection2026::GossipSubLoyalty, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::GoalNullCityAddr), stateBytes(san9::injection2026::GoalNullCity, 4u), 4u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::NullBulidingDangerAddr), stateBytes(san9::injection2026::NullBulidingDanger, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::AvoidNearCityAddr), stateBytes(san9::injection2026::AvoidNearCity, 2u), 2u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::RetreatMinVigourAddr), stateBytes(san9::injection2026::RetreatMinVigour, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::SelectCleverKillerAddr), stateBytes(san9::injection2026::SelectCleverKiller, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::NeglectChongCheAddr), (LPCVOID)(state + (skipDurabilitySiegeSelection_ ? 6828 : 6832)), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::SameForceTroopAddr), stateBytes(san9::injection2026::SameForceTroop, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::SameForceTroopAddr2), stateBytes(san9::injection2026::SameForceTroop, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::AttackIgnoreAntitrapAddr), stateBytes(san9::injection2026::AttackIgnoreAntitrap, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::HomeForceDoorAddr), stateBytes(san9::injection2026::HomeForceDoor, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::AvoidInduceMaxDayAddr), stateBytes(san9::injection2026::AvoidInduceMaxDay, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::GetTroopGoalBugAddr), stateBytes(san9::injection2026::GetTroopGoalBug, 4u), 4u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::GoalToSourceDamageAddr), stateBytes(san9::injection2026::GoalToSourceDamage, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::BadBrothersArrayEndAddr), stateBytes(san9::injection2026::BadBrothersArrayEnd, 4u), 4u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::TroopFromBuildingAddr), stateBytes(san9::injection2026::TroopFromBuilding, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::FalseAntiTroopAddr), stateBytes(san9::injection2026::ExternalAntiTroop, 4u), 4u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::DisorderAntiTroopAddr), stateBytes(san9::injection2026::InternalAntiTroop, 4u), 4u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::DeclareAttackTroopAddr), stateBytes(san9::injection2026::DeclareAttackTroop, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::InviteSubLoyatyAddr), stateBytes(san9::injection2026::InviteSubLoyaty, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::CommandOfficerEndFlagAddr), stateBytes(san9::injection2026::CommandOfficerEndFlag, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::IntelligenceOfficerEndFlagAddr), stateBytes(san9::injection2026::IntelligenceOfficerEndFlag, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::ShowCelueKillerAddr), stateBytes(san9::injection2026::ShowCelueKiller, 4u), 4u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::LvbuAttackDoorAddr), stateBytes(san9::injection2026::LvbuAttackDoor, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::EnableSecondKillerAddr), stateBytes(san9::injection2026::EnableSecondKiller, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::TroopGoalBuildingAddr), stateBytes(san9::injection2026::TroopGoalBuilding, 4u), 4u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::NotGetPersonQuotaAddr), stateBytes(san9::injection2026::NotGetPersonQuota, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::YearTableInvalidFlagAddr), stateBytes(san9::injection2026::YearTableInvalidFlag, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::TransportGoalInfoAddr), stateBytes(san9::injection2026::TransportGoalInfo, 4u), 4u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::CounselorMinCandidateAddr), stateBytes(san9::injection2026::CounselorMinCandidate, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::NoarrayToBuildingAddr), stateBytes(san9::injection2026::NoarrayToBuilding, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::NoarrayToBuildingAddr2), stateBytes(san9::injection2026::NoarrayToBuilding, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::SearchNoResultAddr), stateBytes(san9::injection2026::SearchNoResult, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::AttackBuildForceAddr), stateBytes(san9::injection2026::AttackBuildForce, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::BuildMaxArriveDayAddr), stateBytes(san9::injection2026::BuildMaxArriveDay, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::GameEndYearAddr), stateBytes(san9::injection2026::GameEndYear, 4u), 4u);
-  writePatch((LPVOID)(*(_DWORD *)(state + san9::injection2026::BuildMinBuildingAddr) - 32), stateBytes(san9::injection2026::BuildMinBuilding, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::BuildMinBuildingAddr), stateBytes(san9::injection2026::BuildMinBuilding, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::UpdateGoalForceAddr), stateBytes(san9::injection2026::UpdateGoalForce, 1u), 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::UpdateGoalPropAddr), stateBytes(san9::injection2026::UpdateGoalProp, 1u), 1u);
-
-  writeInlineRange(0x42C250u, 42);
-
-  // Work code 15's timing at 0x42C788 is now owned by the optional parameter phase.
-  writeInlineRange(0x42C618u, 23);
-  writeInlineRange(0x42C798u, 3);
-  writePatch(*(LPVOID *)(state + 7480), stateBytes(7484, 1u), 1u);
-  writePatch(*(LPVOID *)(state + 7492), stateBytes(7504, 1u), 1u);
-  writePatch(*(LPVOID *)(state + 7496), stateBytes(7504, 1u), 1u);
-  writePatch(*(LPVOID *)(state + 7500), stateBytes(7512, 1u), 1u);
-  writePatch(*(LPVOID *)(state + 7520), stateBytes(7524, 1u), 1u);
-  writePatch(*(LPVOID *)(state + 7532), stateBytes(7536, 1u), 1u);
-  writePatch(*(LPVOID *)(state + 7544), stateBytes(7548, 4u), 4u);
-  writePatch(*(LPVOID *)(state + 7556), stateBytes(7560, 1u), 1u);
-  writePatch(*(LPVOID *)(state + 7580), stateBytes(7584, 1u), 1u);
-  writePatch(*(LPVOID *)(state + 7592), stateBytes(7596, 4u), 4u);
-  writePatch(*(LPVOID *)(state + 7604), stateBytes(7608, 4u), 4u);
 }
 
 void Runtime2026::applyParameterPatches()
 {
   const auto state = reinterpret_cast<std::uintptr_t>(state_.data());
-  int selectedSoldierCommandKillerIndexBias;
-  int selectedNpcAllieAttackIndexBias;
-  int selectedDisableBurnIndexBias;
-  int selectedEnableRelayDispatchIndexBias;
-  int selectedEnableCityPopulationCoefIndexBias;
   DWORD patchValue = 0;
-  writePatch(*(LPVOID *)(state + 4404), stateBytes(san9::layout2026::MaxExperience, 2u), 2u);
-  writePatch(*(LPVOID *)(state + 3700), stateBytes(san9::layout2026::PersonLevels, 0xC80u), 0xC80u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::PersonFriendshipAddress), stateBytes(san9::layout2026::PersonFriendships, 0x2B8u), 0x2B8u);
-  byte_42F164 = *(_BYTE *)(state + san9::injection2026::MoneyCut1);
-  byte_42F165 = *(_BYTE *)(state + san9::injection2026::MoneyCut2);
-  byte_42F166 = *(_BYTE *)(state + san9::injection2026::MoneyCut3);
-  byte_42F167 = *(_BYTE *)(state + san9::injection2026::FoodCut1);
-  byte_42F168 = *(_BYTE *)(state + san9::injection2026::FoodCut2);
-  byte_42F169 = *(_BYTE *)(state + san9::injection2026::FoodCut3);
-  byte_42F16A = *(_BYTE *)(state + san9::injection2026::DraftCut1);
-  byte_42F16B = *(_BYTE *)(state + san9::injection2026::DraftCut2);
-  byte_42F16C = *(_BYTE *)(state + san9::injection2026::DraftCut3);
-  writePatch(dword_42F160, &byte_42F164, 9u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::YearDifference);
-  writePatch((char *)dword_42F394 + 2, &patchValue, 4u);
-  writePatch((char *)dword_42F194 + 12, &patchValue, 4u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::KillerPowerCoef);
-  writePatch((char *)dword_42F4A0 + 29, &patchValue, 1u);
+
+  // 1. Slash / death coefficient
   patchValue = *(_DWORD *)(state + san9::injection2026::OldSlashDeadCoef) + 4 * *(_DWORD *)(state + san9::injection2026::SlashDeadCoef);
   writePatch(*(LPVOID *)(state + san9::injection2026::SlashDeadCoefAddr), &patchValue, 1u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::SecondKillerEnabled) == 0;
-  writeDescriptor(0x4264D0u + 12 * (patchValue), PatchSource2026::CompanionAddress);
-  patchValue = *(_DWORD *)(state + san9::injection2026::NoOfficialSalary);
-  if ( patchValue != 0 )
-    writePatch(*(LPVOID *)(state + 7616), &patchValue, 4u);
-  patchValue = 40 - 2 * *(_DWORD *)(state + san9::injection2026::BlockPropCoef);
-  writePatch((char *)dword_42F1E0 + 8, &patchValue, 1u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::NpcAttackDisorder);
-  if ( patchValue != 0 )
-    patchValue = 10 - patchValue;
-  writePatch((LPVOID)0x43F4CC, &patchValue, 1u);
-  writePatch((LPVOID)0x43F4CF, stateBytes(san9::injection2026::NatureAttractCoef, 1u), 1u);
-  writePatch(*(LPVOID *)(state + 7360), stateBytes(san9::injection2026::OnePersonKillerProp, 1u), 1u);
-  writePatch((LPVOID)(*(_DWORD *)(state + 7360) + 8), stateBytes(san9::injection2026::TwoPersonKillerProp, 1u), 1u);
-  writePatch((LPVOID)(*(_DWORD *)(state + 7360) + 16), stateBytes(san9::injection2026::ThreePersonKillerProp, 1u), 1u);
-  writePatch((LPVOID)(*(_DWORD *)(state + 7360) + 24), stateBytes(san9::injection2026::FourPersonKillerProp, 1u), 1u);
-  writePatch((LPVOID)(*(_DWORD *)(state + 7360) + 32), stateBytes(san9::injection2026::FivePersonKillerProp, 1u), 1u);
-  writePatch((LPVOID)0x43FF19, stateBytes(san9::injection2026::AntiPlayerLeagueCoef, 1u), 1u);
+
+  // 2. Anti-player league probability and duration
   patchValue = 4 - (*(_DWORD *)(state + san9::injection2026::AntiPlayerLeagueCoef) >> 2);
   writePatch(*(LPVOID *)(state + san9::injection2026::CheckLeagueProbabilityAddr), &patchValue, 1u);
   writePatch(*(LPVOID *)(state + san9::injection2026::LeagueTimeAddr), stateBytes(san9::injection2026::LeagueTime, 1u), 1u);
-  writePatch((LPVOID)0x43FF1A, stateBytes(san9::injection2026::FightSubIncomeCoef, 1u), 1u);
-  writePatch((LPVOID)0x43FF1D, stateBytes(san9::injection2026::MaxCaptiveCoef, 1u), 1u);
-  writePatch((LPVOID)0x43F3D1, stateBytes(san9::injection2026::BasicAbilityCoef, 1u), 1u);
+
+  // 3. Female officer coefficient
   writePatch(*(LPVOID *)(state + san9::injection2026::SexCoefAddr), stateBytes(san9::injection2026::SexCoef, 1u), 1u);
-  patchValue = (unsigned __int8)*(_DWORD *)(state + san9::injection2026::TroopViewRange)
-               + (((unsigned __int8)*(_DWORD *)(state + san9::injection2026::BuildingViewRange)
-                 + (((unsigned __int8)*(_DWORD *)(state + san9::injection2026::CityViewRange) + ((*(_DWORD *)(state + san9::injection2026::SoldierDisplayError) & 0x7F) << 8)) << 8)) << 8);
-  writePatch((LPVOID)0x43F887, &patchValue, 4u);
-  writePatch((LPVOID)0x43F88F, stateBytes(san9::injection2026::CounselorReportCoef, 1u), 1u);
-  writePatch(*(LPVOID *)(state + 4828), &dword_42D948, 0x190u);
-  writePatch(*(LPVOID *)(state + 4832), &byte_42DAD8, 0x32u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::EnableTrainEnabled) != 0 ? 0x32 : 0;
-  writePatch(*(LPVOID *)(state + 6224), &patchValue, 1u);
-  writePatch(*(LPVOID *)(state + 6228), &patchValue, 1u);
+
+  // 4a. Immortal / Natural death (武将长生不老, control 1017)
   if ( *(_DWORD *)(state + san9::injection2026::AllPersonLiveEnabled) != 0 )
     patchValue = *(_DWORD *)(state + san9::injection2026::AllPersonLive);
   else
     patchValue = *(_DWORD *)(state + san9::injection2026::OldAllPersonLive);
   writePatch(*(LPVOID *)(state + san9::injection2026::AllPersonLiveAddr), &patchValue, 1u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::DynamicAddProficiencyEnabled) != 0 ? 47513 : 10219;
-  writePatch(dword_42F2B0, &patchValue, 2u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::DisableAlienateEnabled) != 0 ? 22 : 10;
-  writePatch((LPVOID)(reinterpret_cast<std::uintptr_t>(dword_41FFA4) + 24), &patchValue, 1u);
-  selectedSoldierCommandKillerIndexBias = -(*(_DWORD *)(state + san9::injection2026::SoldierCommandKillerEnabled) != 0);
-  selectedSoldierCommandKillerIndexBias = (selectedSoldierCommandKillerIndexBias & ~0xFF) | ((selectedSoldierCommandKillerIndexBias & 0xFE) & 0xFF);
-  patchValue = selectedSoldierCommandKillerIndexBias + 204;
-  writePatch((char *)dword_42F49C + 88, &patchValue, 1u);
+
+  // 4b. High ability generals can die in battle (高能武将可阵亡, control 1018)
   if ( *(_DWORD *)(state + san9::injection2026::AllPersonDeadEnabled) != 0 )
-    patchValue = *(_DWORD *)(state + 6608);
+    patchValue = *(_DWORD *)(state + 6608); // 121
   else
-    patchValue = *(_DWORD *)(state + 6612);
+    patchValue = *(_DWORD *)(state + 6612); // 80
   writePatch(*(LPVOID *)(state + 6596), &patchValue, 1u);
   writePatch(*(LPVOID *)(state + 6600), &patchValue, 1u);
   writePatch(*(LPVOID *)(state + 6604), &patchValue, 1u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::FriendToAlienateEnabled) == 0;
-  writeDescriptor(0x424D20u + 12 * (patchValue), PatchSource2026::CompanionAddress);
-  if ( *(_DWORD *)(state + san9::injection2026::FriendToAlienateEnabled) != 0 )
-    patchValue = *(_DWORD *)(state + 7056);
+
+  // 4c. Troop commanders can die in battle (部队大将可阵亡, control 1019)
+  if ( *(_DWORD *)(state + san9::injection2026::GeneralDeadEnabled) != 0 )
+    patchValue = *(_DWORD *)(state + 6628); // 0
   else
-    patchValue = *(_DWORD *)(state + 7060);
-  writePatch(*(LPVOID *)(state + 7052), &patchValue, 1u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::FriendToAlienateEnabled) != 0;
-  writeDescriptor(0x4256A0u + 12 * (patchValue), PatchSource2026::CompanionAddress);
-  patchValue = *(_DWORD *)(state + san9::injection2026::FriendToAlienateEnabled) == 0;
-  writeDescriptor(0x428B10u + 12 * (patchValue), PatchSource2026::CompanionAddress);
-  patchValue = *(_DWORD *)(state + san9::injection2026::UpdateWaterKillerPropEnabled) == 0;
-  writeDescriptor(0x427A70u + 12 * (patchValue), PatchSource2026::CompanionAddress);
-  patchValue = *(_DWORD *)(state + san9::injection2026::AbilityKillerPropEnabled) == 0;
-  writeDescriptor(0x429038u + 12 * (patchValue), PatchSource2026::CompanionAddress);
+    patchValue = *(_DWORD *)(state + 6632); // 4
+  writePatch(*(LPVOID *)(state + 6616), &patchValue, 1u);
+  writePatch(*(LPVOID *)(state + 6620), &patchValue, 1u);
+  writePatch(*(LPVOID *)(state + 6624), &patchValue, 1u);
+
+  // 5. Wounded soldiers (Troops & Buildings)
   if ( *(_DWORD *)(state + san9::injection2026::SubWoundSoldierEnabled) != 0 )
     patchValue = *(_DWORD *)(state + san9::injection2026::TroopWound);
   else
@@ -1180,21 +679,15 @@ void Runtime2026::applyParameterPatches()
   else
     patchValue = *(_DWORD *)(state + san9::injection2026::OldBuildingWound);
   writePatch(*(LPVOID *)(state + san9::injection2026::BuildingWoundAddr), &patchValue, 1u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::ChangeTroopCommandEnabled) == 0;
-  writeDescriptor(0x4279F8u + 12 * (patchValue), PatchSource2026::CompanionAddress);
-  patchValue = *(_DWORD *)(state + san9::injection2026::NpcAllieAttackEnabled) != 0 ? 5 : 0;
-  writePatch((char *)dword_42F454 + 26, &patchValue, 1u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::NpcAllieAttackEnabled) != 0;
-  writePatch((char *)dword_42F450 + 9, &patchValue, 1u);
-  selectedNpcAllieAttackIndexBias = -(*(_DWORD *)(state + san9::injection2026::NpcAllieAttackEnabled) != 0);
-  selectedNpcAllieAttackIndexBias = (selectedNpcAllieAttackIndexBias & ~0xFF) | ((selectedNpcAllieAttackIndexBias & 0x8A) & 0xFF);
-  patchValue = selectedNpcAllieAttackIndexBias + 235;
-  writePatch((char *)dword_42F3B8 + 28, &patchValue, 1u);
+
+  // 6. Disable NPC Plot Force
   if ( *(_DWORD *)(state + san9::injection2026::DisableNpcPlotForceEnabled) != 0 )
     patchValue = *(_DWORD *)(state + san9::injection2026::DisableNpcPlotForce);
   else
     patchValue = *(_DWORD *)(state + san9::injection2026::OldDisableNpcPlotForce);
   writePatch(*(LPVOID *)(state + san9::injection2026::DisableNpcPlotForceAddr), &patchValue, 1u);
+
+  // 7. Fire & Burn Food effects
   if ( *(_DWORD *)(state + san9::injection2026::BurnFoodEnabled) != 0 )
     patchValue = *(_DWORD *)(state + san9::injection2026::BurnFoodProbability);
   else
@@ -1210,82 +703,48 @@ void Runtime2026::applyParameterPatches()
   else
     patchValue = *(_DWORD *)(state + san9::injection2026::OldBurnBuildingEffect);
   writePatch(*(LPVOID *)(state + san9::injection2026::BurnBuildingEffectAddr), &patchValue, 1u);
-  selectedDisableBurnIndexBias = -(*(_DWORD *)(state + san9::injection2026::DisableBurnEnabled) != 0);
-  selectedDisableBurnIndexBias = (selectedDisableBurnIndexBias & ~0xFF) | ((selectedDisableBurnIndexBias & 0xAE) & 0xFF);
-  patchValue = selectedDisableBurnIndexBias + 133;
-  writePatch(*(LPVOID *)(state + 6924), &patchValue, 1u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::MunicipalDraftEnabled) != 0 ? 0 : 3;
-  writePatch((char *)dword_42F364 + 41, &patchValue, 1u);
+
+  // 8. Double Building Defense
   if ( *(_DWORD *)(state + san9::injection2026::DoubleBuildingDefenseEnabled) != 0 )
     patchValue = *(_DWORD *)(state + san9::injection2026::BuildingDefenseCoef);
   else
     patchValue = *(_DWORD *)(state + san9::injection2026::OldBuildingDefenseCoef);
   writePatch(*(LPVOID *)(state + san9::injection2026::BuildingDefenseCoefAddr), &patchValue, 1u);
+
+  // 9. Hua Tuo Event
   if ( *(_DWORD *)(state + san9::injection2026::DisableSearchEventEnabled) != 0 )
     patchValue = *(_DWORD *)(state + san9::injection2026::EventMeetHuaTuo);
   else
     patchValue = *(_DWORD *)(state + san9::injection2026::OldEventMeetHuaTuo);
   writePatch(*(LPVOID *)(state + san9::injection2026::EventMeetHuaTuoAddr), &patchValue, 1u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::SubRobFoodEnabled) != 0;
-  writePatch((LPVOID)0x43FF1C, &patchValue, 1u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::DynamicAddAbilityEnabled) != 0 ? 6 : 0;
-  writePatch((char *)dword_42F27C + 1, &patchValue, 1u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::DispatchSoldierToPlayerEnabled) != 0 ? 116 : 235;
-  writePatch((char *)dword_42F33C + 45, &patchValue, 1u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::SubCounsellorJudgeEnabled) != 0 ? 3 : 1;
-  writePatch((LPVOID)(dword_41FD34 + 3), &patchValue, 1u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::SubCounsellorJudgeEnabled) != 0 ? 9 : 5;
-  writePatch((char *)dword_41FDC0 + 29, &patchValue, 1u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::AddNpcMoneyFoodEnabled) != 0;
-  writePatch((LPVOID)0x43FF16, &patchValue, 1u);
+
+  // 10. Search Max Ability & Basic 4 Abilities Breakthrough
   if ( *(_DWORD *)(state + san9::injection2026::SearchMaxAbilityEnabled) != 0 )
     patchValue = *(_DWORD *)(state + san9::injection2026::MaxBasicAbility);
   else
     patchValue = *(_DWORD *)(state + san9::injection2026::OldMaxBasicAbility);
   writePatch(*(LPVOID *)(state + san9::injection2026::MaxSearchAbilityAddr), &patchValue, 1u);
-  writePatch(*(LPVOID *)(state + san9::injection2026::MaxBasicAbilityAddr), &patchValue, 1u);
-  writePatch((LPVOID)(*(_DWORD *)(state + san9::injection2026::MaxBasicAbilityAddr) + 48), &patchValue, 1u);
-  writePatch((LPVOID)(*(_DWORD *)(state + san9::injection2026::MaxBasicAbilityAddr) + 96), &patchValue, 1u);
-  writePatch((LPVOID)(*(_DWORD *)(state + san9::injection2026::MaxBasicAbilityAddr) + 144), &patchValue, 1u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::NotAddDraftEnabled) != 0 ? 3051 : 1795;
-  writePatch((char *)dword_42F140 + 14, &patchValue, 2u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::AlikeKillerLinkageEnabled) != 0 ? 0xE : 0;
-  writePatch((char *)dword_42F36C + 1, &patchValue, 1u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::EnableBaramArrayEnabled) != 0 ? 86 : 195;
-  writePatch(dword_42F1A8, &patchValue, 1u);
-  selectedEnableRelayDispatchIndexBias = -(*(_DWORD *)(state + san9::injection2026::EnableRelayDispatchEnabled) != 0);
-  selectedEnableRelayDispatchIndexBias = (selectedEnableRelayDispatchIndexBias & ~0xFF) | ((selectedEnableRelayDispatchIndexBias & 0x8A) & 0xFF);
-  patchValue = selectedEnableRelayDispatchIndexBias + 235;
-  writePatch((char *)dword_42F52C + 20, &patchValue, 1u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::DisableNpcPlotForceEnabled) != 0;
-  writePatch((LPVOID)0x43F4CD, &patchValue, 1u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::WeakenLongRangeKillerEnabled) != 0 ? 86 : 195;
-  writePatch(dword_42F1A0, &patchValue, 1u);
-  if ( *(_DWORD *)(state + san9::injection2026::MunicipalForceDraftEnabled) != 0 )
-    patchValue = *(_DWORD *)(state + san9::injection2026::MunicipalForceDraft);
-  else
-    patchValue = *(_DWORD *)(state + san9::injection2026::OldMunicipalForceDraft);
-  writePatch(*(LPVOID *)(state + 6876), &patchValue, 1u);
-  if ( *(_DWORD *)(state + san9::injection2026::MunicipalForceDraftEnabled) != 0 )
-    patchValue = *(_DWORD *)(state + 7440);
-  else
-    patchValue = *(_DWORD *)(state + 7444);
-  writePatch(*(LPVOID *)(state + 7436), &patchValue, 1u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::MinDurabilityZeroEnabled) != 0;
-  writeDescriptor(0x41F9E0u + 12 * (patchValue), PatchSource2026::CompanionAddress);
-  patchValue = *(_DWORD *)(state + san9::injection2026::FightKillerPropEnabled) == 0;
-  writeDescriptor(0x422998u + 12 * (patchValue), PatchSource2026::CompanionAddress);
-  patchValue = *(_DWORD *)(state + san9::injection2026::NotSureCaptiveEnabled) == 0;
-  writeDescriptor(0x422748u + 12 * (patchValue), PatchSource2026::CompanionAddress);
-  patchValue = *(_DWORD *)(state + san9::injection2026::GooseKillerLinkageEnabled) == 0;
-  writeDescriptor(0x4285E8u + 12 * (patchValue), PatchSource2026::CompanionAddress);
+  writePatch((LPVOID)0x44F96B, &patchValue, 1u);
+  writePatch((LPVOID)0x44F986, &patchValue, 1u);
+  writePatch((LPVOID)0x44F9A1, &patchValue, 1u);
+  writePatch((LPVOID)0x44F9BC, &patchValue, 1u);
+
+  // 11. Formation block count & Goose/Jixing (箕形) killer linkage bonus (PE2 0x0050AED9, 6B reversible)
   if ( *(_DWORD *)(state + san9::injection2026::GooseKillerLinkageEnabled) != 0 )
     patchValue = *(_DWORD *)(state + san9::injection2026::BlockArrayNum);
   else
     patchValue = *(_DWORD *)(state + san9::injection2026::OldBlockArrayNum);
   writePatch(*(LPVOID *)(state + san9::injection2026::BlockArrayNumAddr), &patchValue, 1u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::NullCitySubMunicipalEnabled) != 0;
-  writePatch((LPVOID)0x43F4CE, &patchValue, 1u);
+  {
+    static constexpr BYTE kGooseKillerLinkageOn[6]  = { 0x6Au, 0x02u, 0x5Fu, 0x6Au, 0x05u, 0x90u };
+    static constexpr BYTE kGooseKillerLinkageOff[6] = { 0xBFu, 0x02u, 0x00u, 0x00u, 0x00u, 0x57u };
+    const BYTE* linkagePatch = (*(_DWORD *)(state + san9::injection2026::GooseKillerLinkageEnabled) != 0)
+        ? kGooseKillerLinkageOn
+        : kGooseKillerLinkageOff;
+    writePatch((LPVOID)0x50AED9u, linkagePatch, sizeof(kGooseKillerLinkageOn));
+  }
+
+  // 12. NPC Search Treasure
   if ( *(_DWORD *)(state + san9::injection2026::NpcSearchTreasureEnabled) != 0 )
     patchValue = *(_DWORD *)(state + san9::injection2026::NpcSearchTreasure);
   else
@@ -1296,21 +755,15 @@ void Runtime2026::applyParameterPatches()
   else
     patchValue = *(_DWORD *)(state + san9::injection2026::OldNpcDisplayTreasure);
   writePatch(*(LPVOID *)(state + san9::injection2026::NpcDisplayTreasureAddr), &patchValue, 1u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::SoldierSubKillerEnabled) != 0 ? 61943 : 747;
-  writePatch((char *)dword_42F49C + 33, &patchValue, 2u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::NpcAutoDraftEnabled) == 0;
-  writePatch((LPVOID)dword_428AD8[3 * patchValue], sourceVA((&off_428AE0)[3 * patchValue], dword_428ADC[3 * patchValue]), dword_428ADC[3 * patchValue]);
-  patchValue = *(_DWORD *)(state + san9::injection2026::PlayerAutoProcessEnabled) == 0;
-  writeDescriptor(0x428B70u + 12 * (patchValue), PatchSource2026::CompanionAddress);
-  patchValue = *(_DWORD *)(state + san9::injection2026::LowDurabilityChaosEnabled) != 0;
-  writePatch((LPVOID)0x43FF1B, &patchValue, 1u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::LeaderInspireEnabled) == 0;
-  writeDescriptor(0x428E78u + 12 * (patchValue), PatchSource2026::CompanionAddress);
+
+  // 13. Disable execute/kill person
   if ( *(_DWORD *)(state + san9::injection2026::DisableKillPersonEnabled) != 0 )
     patchValue = *(_DWORD *)(state + san9::injection2026::KillPersonProp);
   else
     patchValue = *(_DWORD *)(state + san9::injection2026::OldKillPersonProp);
   writePatch(*(LPVOID *)(state + san9::injection2026::KillPersonPropAddr), &patchValue, 1u);
+
+  // 14. Kill General gains Proficiency
   if ( *(_DWORD *)(state + san9::injection2026::KillAddProficiencyEnabled) != 0 )
     patchValue = *(_DWORD *)(state + san9::injection2026::BattleExperienceCode);
   else
@@ -1321,58 +774,29 @@ void Runtime2026::applyParameterPatches()
   else
     patchValue = *(_DWORD *)(state + san9::injection2026::WaterExperienceOldCode);
   writePatch(*(LPVOID *)(state + san9::injection2026::WaterExperienceAddr), &patchValue, 1u);
+
+  // 15. Disable Move General
   if ( *(_DWORD *)(state + san9::injection2026::DisableMovePersonEnabled) != 0 )
     patchValue = *(_DWORD *)(state + san9::injection2026::EnableGoMenu);
   else
     patchValue = *(_DWORD *)(state + san9::injection2026::OldEnableGoMenu);
   writePatch(*(LPVOID *)(state + san9::injection2026::EnableGoMenuAddr), &patchValue, 1u);
   writePatch(*(LPVOID *)(state + san9::injection2026::EnableComeMenuAddr), &patchValue, 1u);
-  if ( *(_DWORD *)(state + san9::injection2026::GeneralDeadEnabled) != 0 )
-    patchValue = *(_DWORD *)(state + 6628);
-  else
-    patchValue = *(_DWORD *)(state + 6632);
-  writePatch(*(LPVOID *)(state + 6616), &patchValue, 1u);
-  writePatch(*(LPVOID *)(state + 6620), &patchValue, 1u);
-  writePatch(*(LPVOID *)(state + 6624), &patchValue, 1u);
-  if ( *(_DWORD *)(state + san9::injection2026::BarbarianNotDisappearEnabled) != 0 )
-    patchValue = *(_DWORD *)(state + 7412);
-  else
-    patchValue = *(_DWORD *)(state + 7416);
-  writePatch(*(LPVOID *)(state + 7400), &patchValue, 1u);
-  writePatch(*(LPVOID *)(state + 7404), &patchValue, 1u);
-  writePatch(*(LPVOID *)(state + 7408), &patchValue, 1u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::AddKillerJianyuEnabled) == 0;
-  writeDescriptor(0x429178u + 12 * (patchValue), PatchSource2026::CompanionAddress);
-  patchValue = *(_DWORD *)(state + san9::injection2026::AddKillerJianyuEnabled) != 0 ? 1 : 5;
-  writePatch((char *)dword_42F0FC + 9, &patchValue, 1u);
-  patchValue = 6 - (*(_DWORD *)(state + san9::injection2026::DisableKillerJianlanEnabled) != 0);
-  writePatch((char *)dword_42F0FC + 4, &patchValue, 1u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::DisableKillerJianlanEnabled) == 0;
-  writeDescriptor(0x429208u + 12 * (patchValue), PatchSource2026::CompanionAddress);
+
+  // 16. Hide exchange dialog
   if ( *(_DWORD *)(state + san9::injection2026::NotDisplayExchangeEnabled) != 0 )
     patchValue = *(_DWORD *)(state + san9::injection2026::NotDisplayExchange);
   else
     patchValue = *(_DWORD *)(state + san9::injection2026::OldNotDisplayExchange);
   writePatch(*(LPVOID *)(state + san9::injection2026::NotDisplayExchangeAddr1), &patchValue, 1u);
   writePatch(*(LPVOID *)(state + san9::injection2026::NotDisplayExchangeAddr2), &patchValue, 1u);
-  selectedEnableCityPopulationCoefIndexBias = -(*(_DWORD *)(state + san9::injection2026::EnableCityPopulationCoefEnabled) != 0);
-  selectedEnableCityPopulationCoefIndexBias = (selectedEnableCityPopulationCoefIndexBias & ~0xFF) | ((selectedEnableCityPopulationCoefIndexBias & 0x4C) & 0xFF);
-  patchValue = selectedEnableCityPopulationCoefIndexBias + 195;
-  writePatch((char *)dword_42F150 + 6, &patchValue, 1u);
-  if ( *(_DWORD *)(state + san9::injection2026::Parameter1164) != 0 )
-    patchValue = *(_DWORD *)(state + 7572);
-  else
-    patchValue = *(_DWORD *)(state + 7576);
-  writePatch(*(LPVOID *)(state + 7568), &patchValue, 2u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::Parameter1165) != 0 ? 30089 : 59011;
-  writePatch((char *)dword_42B5B0 + 8, &patchValue, 2u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::WarFogEnabled) != 0 ? 53811 : 5867;
-  writePatch(dword_42F1FC, &patchValue, 2u);
+
+  // 17. War Fog (disable burn/attack explorer + general position mask + full visibility caves)
   if ( *(_DWORD *)(state + san9::injection2026::WarFogEnabled) != 0 )
     patchValue = *(_DWORD *)(state + san9::injection2026::DisableBurnExplorer);
   else
     patchValue = *(_DWORD *)(state + san9::injection2026::OldDisableBurnExplorer);
-  writePatch(*(LPVOID *)(state + san9::injection2026::DisableBurnExplorerAddr), &patchValue, 1u);
+  writePatch(*(LPVOID *)(state + san9::injection2026::DisableBurnExplorerAddr), &patchValue, 4u);
   if ( *(_DWORD *)(state + san9::injection2026::WarFogEnabled) != 0 )
     patchValue = *(_DWORD *)(state + san9::injection2026::DisableAttackExplorer);
   else
@@ -1383,8 +807,42 @@ void Runtime2026::applyParameterPatches()
   else
     patchValue = *(_DWORD *)(state + san9::injection2026::OldMaskPersonWhere);
   writePatch(*(LPVOID *)(state + san9::injection2026::MaskPersonWhereAddr), &patchValue, 1u);
-  patchValue = *(_DWORD *)(state + san9::injection2026::WarFogEnabled) != 0;
-  writeDescriptor(0x42A780u + 12 * (patchValue), PatchSource2026::CompanionAddress);
+  // 18. Soldier cultivation limit (开启小兵培养, control 1013)
+  patchValue = *(_DWORD *)(state + san9::injection2026::EnableTrainEnabled) != 0
+                   ? *(_DWORD *)(state + san9::injection2026::OldTrainNum)
+                   : 0;
+  writePatch(*(LPVOID *)(state + 6224), &patchValue, 1u);
+  writePatch(*(LPVOID *)(state + 6228), &patchValue, 1u);
+
+  // 19. Disable NPC force merge (禁止电脑势力合并, control 1164)
+  if ( *(_DWORD *)(state + san9::injection2026::Parameter1164) != 0 )
+    patchValue = *(_DWORD *)(state + 7572);
+  else
+    patchValue = *(_DWORD *)(state + 7576);
+  writePatch(*(LPVOID *)(state + 7568), &patchValue, 2u);
+
+  // 20. Municipal force draft (重视内政委任军团可征兵, control 1056)
+  if ( *(_DWORD *)(state + san9::injection2026::MunicipalForceDraftEnabled) != 0 )
+    patchValue = *(_DWORD *)(state + san9::injection2026::MunicipalForceDraft);
+  else
+    patchValue = *(_DWORD *)(state + san9::injection2026::OldMunicipalForceDraft);
+  writePatch(*(LPVOID *)(state + 6876), &patchValue, 1u);
+  if ( *(_DWORD *)(state + san9::injection2026::MunicipalForceDraftEnabled) != 0 )
+    patchValue = *(_DWORD *)(state + 7440);
+  else
+    patchValue = *(_DWORD *)(state + 7444);
+  writePatch(*(LPVOID *)(state + 7436), &patchValue, 1u);
+
+  // 21. Barbarian generals remain after faction fall (蛮族灭亡武将不消失, control 1158)
+  if ( *(_DWORD *)(state + san9::injection2026::BarbarianNotDisappearEnabled) != 0 )
+    patchValue = *(_DWORD *)(state + 7412);
+  else
+    patchValue = *(_DWORD *)(state + 7416);
+  writePatch(*(LPVOID *)(state + 7400), &patchValue, 1u);
+  writePatch(*(LPVOID *)(state + 7404), &patchValue, 1u);
+  writePatch(*(LPVOID *)(state + 7408), &patchValue, 1u);
+
+  // 29. Computer AI reward & attack delay timing
   applyComputerWorkTiming();
 }
 

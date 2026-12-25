@@ -1663,6 +1663,114 @@ void bugFixHooksTest() {
                   (std::string("Bug-fix call undo restores ")+s.label).c_str());
     std::puts("Focused Phase 2A bug-fix hook checks passed; fake backend only.");
 }
+void warFogHooksTest() {
+    struct HookSite {
+        DWORD address;
+        std::vector<BYTE> orig;
+        DWORD caveOffset; // 0 for inline SaveTroopDisplayObject
+        const char* label;
+    };
+    const std::vector<HookSite> sites = {
+        {0x53B9CBu, {0x0Fu, 0xBFu, 0x46u, 0x22u, 0x89u, 0x47u, 0x50u}, 0x9380u, "DisplayTroopCondition"},
+        {0x53A689u, {0x8Bu, 0xF9u, 0x8Bu, 0x4Eu, 0x54u},               0x9420u, "DisplayBuildingCondition"},
+        {0x53D9BBu, {0xE8u, 0x40u, 0xEDu, 0xFFu, 0xFFu},               0x98E0u, "SaveTroopDisplayObject"},
+        {0x59F7FFu, {0xE8u, 0xDCu, 0x88u, 0xECu, 0xFFu},               0x9540u, "TroopAtSmallMap"},
+        {0x434C1Du, {0x8Bu, 0x0Du, 0x7Cu, 0x83u, 0x23u, 0x01u},        0x9580u, "PersonSmallDialog"},
+        {0x475E3Eu, {0xE8u, 0x7Du, 0xBEu, 0xFEu, 0xFFu},               0x95E0u, "JourneyGoalTroop1"},
+        {0x475F6Fu, {0xE8u, 0x4Cu, 0xBDu, 0xFEu, 0xFFu},               0x95E0u, "JourneyGoalTroop2"},
+        {0x47A473u, {0xE8u, 0x78u, 0x97u, 0xFCu, 0xFFu},               0x9630u, "FalseGoalTroop1"},
+        {0x47A5D9u, {0xE8u, 0x12u, 0x96u, 0xFCu, 0xFFu},               0x9630u, "FalseGoalTroop2"},
+        {0x534A07u, {0xE8u, 0xD4u, 0x39u, 0xF0u, 0xFFu},               0x9680u, "HideDutyPersonNum1"},
+        {0x535297u, {0xE8u, 0x44u, 0x31u, 0xF0u, 0xFFu},               0x9680u, "HideDutyPersonNum2"},
+        {0x51D76Bu, {0xE8u, 0x60u, 0xC3u, 0xFFu, 0xFFu},               0x96C0u, "HideInfoMenu"},
+        {0x511BF3u, {0xE8u, 0x48u, 0x7Bu, 0x02u, 0x00u},               0x9710u, "DamageNumberDown"},
+        {0x51140Au, {0xE8u, 0x11u, 0x7Bu, 0x02u, 0x00u},               0x9760u, "HideDownStone"},
+        {0x44D2C5u, {0xE8u, 0x66u, 0x7Eu, 0xFEu, 0xFFu},               0x97B0u, "HideSpecialState"},
+        {0x534532u, {0xC6u, 0x44u, 0x24u, 0x78u, 0x0Bu},               0x9800u, "HideCityMorale"},
+        {0x5345E6u, {0x8Bu, 0xCFu, 0xFFu, 0x50u, 0x18u},               0x9840u, "HideCityIncome"},
+        {0x5346B2u, {0x8Bu, 0xCFu, 0xFFu, 0x52u, 0x18u},               0x9840u, "HideCityHarvest"},
+        {0x51ED40u, {0xE8u, 0xCBu, 0x4Bu, 0xF5u, 0xFFu},               0x9880u, "CounselorReportProp"},
+    };
+    resetBackend();
+    Runtime2026 runtime(api()); version(runtime);
+    for (const auto& s : sites)
+        for (size_t i=0; i<s.orig.size(); ++i)
+            memory[s.address+static_cast<DWORD>(i)] = s.orig[i];
+    auto setParams = [&](bool enabled, DWORD city, DWORD bld, DWORD troop, DWORD err, DWORD coef) {
+        RuntimeTestAccess2026 access{runtime};
+        access.field<DWORD>(san9::injection2026::WarFogEnabled) = enabled ? 1u : 0u;
+        access.field<DWORD>(san9::injection2026::CityViewRange) = city;
+        access.field<DWORD>(san9::injection2026::BuildingViewRange) = bld;
+        access.field<DWORD>(san9::injection2026::TroopViewRange) = troop;
+        access.field<DWORD>(san9::injection2026::SoldierDisplayError) = err;
+        access.field<DWORD>(san9::injection2026::CounselorReportCoef) = coef;
+    };
+    setParams(true, 6u, 5u, 4u, 30u, 7u);
+    initialModify(runtime);
+    const DWORD allocBase = RuntimeTestAccess2026{runtime}.field<DWORD>(san9::layout2026::AllocationBase);
+    const DWORD warFogDataAddr = allocBase + 0x9100u;
+    check(memory[warFogDataAddr+0u] == 4u, "WarFog TroopViewRange written");
+    check(memory[warFogDataAddr+1u] == 5u, "WarFog BuildingViewRange written");
+    check(memory[warFogDataAddr+2u] == 6u, "WarFog CityViewRange written");
+    check(memory[warFogDataAddr+3u] == 30u, "WarFog SoldierDisplayError written");
+    check(memory[warFogDataAddr+4u] == 7u, "WarFog CounselorReportCoef written");
+    check(load(warFogDataAddr+8u, 4u) == 0xFFFFFFFFu, "WarFog savedTroopDisplayObj initialized to 0xFFFFFFFF");
+    // Verify master gate ON (33 D2) and key PE2 targets inside caves
+    check(memory[allocBase+0x9110u] == 0x33u && memory[allocBase+0x9111u] == 0xD2u, "WarFog master gate ON (xor edx, edx)");
+    check(load(allocBase+0x9170u+0x2Du, 4u) == 0x0060F31Cu, "codeGetDistancePe2 uses PE2 SanCalc sqr IAT 0x0060F31C");
+    check(load(allocBase+0x92C0u+0x03u, 4u) == 0x01555EA4u, "codeTestPlayerViewRangePe2 uses PE2 DisplayInfoArray 0x01555EA4");
+    check(load(allocBase+0x9360u+0x0Bu, 4u) == 0x0155DBA4u, "codeGetTroopViewStatePe2 uses PE2 TroopDisplayInfoArray 0x0155DBA4");
+    check(load(allocBase+0x9420u+0x85u, 4u) == 0x012426DCu, "codeDisplayBuildingConditionPe2 uses PE2 GameDate 0x012426DC");
+    check(memory[allocBase+0x9800u+0x03u] == 0x7Cu && memory[allocBase+0x9800u+0x17u] == 0x8Bu && memory[allocBase+0x9800u+0x18u] == 0x07u,
+          "codeHideCityMoralePe2 writes [esp+0x7C] and restores mov eax, [edi]");
+    check(memory[allocBase+0x9880u+0x2Au] == 0x55u, "codeCounselorReportPropPe2 pushes ebp for PE2 counselor Person*");
+    check(load(allocBase+0x9220u+0x3Du, 4u) == 0x004792E0u, "codeCheckPlayerViewRangePe2 calls PE2 GetObjByUnifiedIndex 0x004792E0");
+    check(load(allocBase+0x9680u+0x10u, 4u) == 0x004369C0u, "codeHideDutyPersonNumPe2 calls PE2 Building::IsSameForce 0x004369C0");
+    check(load(allocBase+0x9880u+0x20u, 4u) == 0x004369C0u, "codeCounselorReportPropPe2 calls PE2 Building::IsSameForce 0x004369C0");
+    check(memory[allocBase+0x9380u+0x39u] == 0x85u && memory[allocBase+0x9380u+0x3Au] == 0xC0u &&
+          memory[allocBase+0x9380u+0x3Bu] == 0x74u && memory[allocBase+0x9380u+0x3Cu] == 0x13u,
+          "codeDisplayTroopConditionPe2 null-guards GetTroopById before reading [eax+0x48]");
+    check(load(allocBase+0x98E0u+0x09u, 4u) == warFogDataAddr + 8u &&
+          load(allocBase+0x98E0u+0x0Eu, 4u) == 0x0053C700u,
+          "codeSaveTroopObjPe2 saves permanent viewport and tail-jumps to 0x0053C700");
+    check(memory[allocBase+0x9420u+0x6Fu] == 0x7Eu,
+          "codeDisplayBuildingConditionPe2 uses jle (0x7E) to guard both 0 and 0xFFFFFFFF");
+    // Verify all 19 hook sites installed
+    for (const auto& s : sites) {
+        const DWORD rel = (allocBase + s.caveOffset) - (s.address + 5u);
+        const BYTE exp[5] = {
+            0xE8u,
+            static_cast<BYTE>(rel & 0xFFu), static_cast<BYTE>((rel >> 8u) & 0xFFu),
+            static_cast<BYTE>((rel >> 16u) & 0xFFu), static_cast<BYTE>((rel >> 24u) & 0xFFu)
+        };
+        for (size_t i=0; i<s.orig.size(); ++i)
+            check(memory[s.address+static_cast<DWORD>(i)] == (i < 5u ? exp[i] : 0x90u),
+                  (std::string("WarFog hook installed for ")+s.label).c_str());
+    }
+    // Live update while ON preserves live savedTroopDisplayObj pointer
+    store(warFogDataAddr+8u, 0x12345678u);
+    setParams(true, 80u, 60u, 2u, 10u, 5u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    check(memory[warFogDataAddr+0u] == 2u && memory[warFogDataAddr+3u] == 10u, "WarFog live parameter update applied");
+    check(load(warFogDataAddr+8u, 4u) == 0x12345678u, "WarFog live update preserves savedTroopDisplayObj");
+    // Toggle OFF restores all 19 sites and flips master gate to EB 16
+    setParams(false, 80u, 60u, 2u, 10u, 5u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    check(memory[allocBase+0x9110u] == 0xEBu && memory[allocBase+0x9111u] == 0x16u, "WarFog master gate OFF (jmp +0x16)");
+    for (const auto& s : sites)
+        for (size_t i=0; i<s.orig.size(); ++i)
+            check(memory[s.address+static_cast<DWORD>(i)] == s.orig[i],
+                  (std::string("WarFog OFF restores original PE2 bytes for ")+s.label).c_str());
+    // Re-enable ON and verify runtime.undo() restores all 19 sites
+    setParams(true, 80u, 60u, 40u, 50u, 5u);
+    runtime.modify(ModifyReason2026::ParametersConfirmed);
+    check(runtime.undo(), "WarFog hooks undo succeeds");
+    for (const auto& s : sites)
+        for (size_t i=0; i<s.orig.size(); ++i)
+            check(memory[s.address+static_cast<DWORD>(i)] == s.orig[i],
+                  (std::string("WarFog undo restores original PE2 bytes for ")+s.label).c_str());
+    std::puts("Focused Phase 2B War Fog hook checks passed; fake backend only.");
+}
 void computerWorkTimingTest() {
     constexpr DWORD reward=0x667490, attack=0x667460;
     for (bool improve : {false,true}) for (bool skip : {false,true}) {
@@ -2129,7 +2237,7 @@ int main(int argc, char** argv) {
             {"--presentation-speed",presentationSpeedRuntimeTest},
             {"--config-files",configFilesTest},
             {"--journal",journalTest},{"--diagnostics",diagnosticsTest},{"--app-paths",appPathsTest},{"--core-boundary",coreBoundaryTest},{"--game-snapshots",gameSnapshotsTest},
-            {"--siege-selection",siegeSelectionTest},{"--soldier-cultivation",soldierCultivationTest},{"--war-fog-and-npc-merge",warFogAndNpcMergeTest},{"--barbarian-and-draft",barbarianAndDraftTest},{"--fixed-rule-patches",fixedRulePatchesTest},{"--multi-select-hooks",multiSelectHooksTest},{"--bug-fix-hooks",bugFixHooksTest},{"--state-bounds",stateBoundsTest},{"--image-bounds",imageBoundsTest},
+            {"--siege-selection",siegeSelectionTest},{"--soldier-cultivation",soldierCultivationTest},{"--war-fog-and-npc-merge",warFogAndNpcMergeTest},{"--war-fog-hooks",warFogHooksTest},{"--barbarian-and-draft",barbarianAndDraftTest},{"--fixed-rule-patches",fixedRulePatchesTest},{"--multi-select-hooks",multiSelectHooksTest},{"--bug-fix-hooks",bugFixHooksTest},{"--state-bounds",stateBoundsTest},{"--image-bounds",imageBoundsTest},
             {"--computer-work-timing",computerWorkTimingTest},
             {"--game-text",gameTextTest},{"--person-snapshot",personSnapshotTest},
             {"--lifecycle",lifecycleTest}
@@ -2180,7 +2288,7 @@ int main(int argc, char** argv) {
         if(configurationsRequested) {
             presentationSpeedRuntimeTest();
             configFilesTest(); controllerTest(configRoot);
-            coreBoundaryTest();gameSnapshotsTest();appPathsTest();stateBoundsTest();imageBoundsTest();gameTextTest();personSnapshotTest();siegeSelectionTest();soldierCultivationTest();warFogAndNpcMergeTest();barbarianAndDraftTest();fixedRulePatchesTest();multiSelectHooksTest();bugFixHooksTest();computerWorkTimingTest();
+            coreBoundaryTest();gameSnapshotsTest();appPathsTest();stateBoundsTest();imageBoundsTest();gameTextTest();personSnapshotTest();siegeSelectionTest();soldierCultivationTest();warFogAndNpcMergeTest();warFogHooksTest();barbarianAndDraftTest();fixedRulePatchesTest();multiSelectHooksTest();bugFixHooksTest();computerWorkTimingTest();
             for(const auto& entry:configurations) entry.run((configRoot/entry.file).string().c_str());
         }
     } catch(const std::exception& error) {

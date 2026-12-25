@@ -33,7 +33,7 @@ void Runtime2026::applyPresentationSpeed() {
         if (speedMultiplier_==1) return;
         const HANDLE process=process_.state().process;
         DWORD clock=0;
-        readMemory(process,0x5FF4D8u,&clock,sizeof(clock),nullptr);
+        readMemory(process,0x60F4D0u,&clock,sizeof(clock),nullptr);
         if (auto failure=threadBarrier_.validateClock(process_.state().identity.pid,clock)) {
             process_.state().failure=failure; throw ProcessOperationFailure2026{};
         }

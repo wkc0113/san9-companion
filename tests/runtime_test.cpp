@@ -1651,7 +1651,7 @@ void controllerTest(const std::filesystem::path &configurationDirectory) {
 
 void presentationSpeedRuntimeTest() {
     auto seed=[] {
-        store(0x5FF4D8,0x70001000);
+        store(0x60F4D0,0x70001000);
         for (const auto& hook:presentation2026::hooks())
             for (size_t i=0;i<hook.original.size();++i) memory[hook.site+DWORD(i)]=hook.original[i];
     };
@@ -1679,7 +1679,7 @@ void presentationSpeedRuntimeTest() {
         check(runtime.undo() && !speedAllocated && !allocated,"undo frees both allocations"); clean();
         for (const auto& hook:presentation2026::hooks())
             for (size_t i=0;i<hook.original.size();++i) check(memory[hook.site+DWORD(i)]==before.at(hook.site+DWORD(i)),"undo restores original instruction bytes");
-        check(load(0x5FF4D8)==0x70001000,"clock import was never modified");
+        check(load(0x60F4D0)==0x70001000,"clock import was never modified");
     }
     // Partial installation, partial writes, rollback failures and retry must keep executable memory owned.
     for (unsigned point=1;point<=6;++point) {
@@ -1736,11 +1736,11 @@ void presentationSpeedRuntimeTest() {
     resetBackend();
     {
         auto owner=std::make_unique<Runtime2026>(api()); auto& runtime=*owner; connected(runtime);
-        store(0x5FF4D8,0x71001000);
+        store(0x60F4D0,0x71001000);
         runtime.setPresentationSpeed(2); runtime.modify(ModifyReason2026::PresentationSpeed);
         check(!speedAllocated && runtime.status().failure.operation==RuntimeOperation2026::ValidateSpeed,
               "toolkit or other external clock hook is rejected");
-        store(0x5FF4D8,0x70001000);
+        store(0x60F4D0,0x70001000);
         memory[presentation2026::hooks()[0].site]=0xE9;
         runtime.modify(ModifyReason2026::TimerTick);
         check(!speedAllocated && runtime.status().failure.operation==RuntimeOperation2026::ValidateSpeed,

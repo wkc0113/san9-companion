@@ -14,9 +14,9 @@ namespace {
 // Independent description of the assembled settings ABI; addresses are replaced only in this fixture.
 struct PayloadFixture {
     DWORD rate = 2, owner = 0, map = 0, clock = 0;
-    DWORD mapVtable = 0x611308, pause = 0x1545ED8, clockSlot = 0x5FF4D8, sleepSlot = 0x5FF118;
-    std::array<DWORD, 5> continuation{0x4348FA, 0x43491D, 0x434934, 0x53DB69, 0x53033B};
-    std::array<DWORD, 3> mapWaitCallers{0x5344CC, 0x534656, 0x53499C};
+    DWORD mapVtable = 0x620D98, pause = 0x1555E98, clockSlot = 0x60F4D0, sleepSlot = 0x60F118;
+    std::array<DWORD, 5> continuation{0x435B6A, 0x435B8D, 0x435BA4, 0x549F39, 0x53DEFC};
+    std::array<DWORD, 3> mapWaitCallers{0x53D4EC, 0x53D680, 0x53DA0C};
 };
 static_assert(sizeof(PayloadFixture)==64, "fixture matches the assembled settings ABI");
 constexpr DWORD Owner = 4, Map = 8;

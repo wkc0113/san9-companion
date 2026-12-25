@@ -35,7 +35,7 @@ struct Configuration
     san9::FormationConfig formations;
     ConfigurationSources sources;
     bool cityAutomatic = false;
-    bool skipSiegeSelection = true;
+    bool skipSiegeSelection = false;
     ComputerWorkTiming2026 computerWorkTiming;
     unsigned presentationSpeed = 1;
 };

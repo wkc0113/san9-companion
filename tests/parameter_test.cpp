@@ -14,7 +14,7 @@ void check(bool condition, const char* message) {
 }
 const std::vector<std::string> Defaults = {
     "12","24","49","24","49","98","9","24","49","80","60","40","50","5",
-    "0","0","0","10","0","1","5","0","0","20","14","10","9","8","0","36","0","0","35","10"
+    "1","2097152","0","10","0","1","5","0","0","20","14","10","9","8","0","36","0","0","35","10"
 };
 std::string join(const std::vector<std::string>& lines, std::size_t count = 34, const char* eol = "\n") {
     std::string text;
@@ -40,7 +40,7 @@ void run() {
             ParameterConfig config;
             config.set(f.controlId, 1);
             auto expected = Defaults;
-            expected[f.fileLine - 1] = std::to_string(f.mask);
+            expected[f.fileLine - 1] = std::to_string(std::stoul(Defaults[f.fileLine - 1]) | f.mask);
             check(saved(config) == join(expected), "single-bit serialization mismatch");
             ParameterConfig decoded;
             check(read(decoded, join(expected)).status == ConfigReadStatus::complete, "single-bit read failed");
@@ -109,6 +109,12 @@ void run() {
     }
     {
         ParameterConfig config;
+        config.set(1013, 0);
+        config.set(1060, 0);
+        auto expected = Defaults;
+        expected[14] = "0";
+        expected[15] = "0";
+        check(saved(config) == join(expected), "clearing default-enabled checkboxes 1013/1060 failed");
         config.set(1013, 2);
         check(config.validate().error == ParameterError::range, "invalid checkbox accepted");
         bool threw = false;

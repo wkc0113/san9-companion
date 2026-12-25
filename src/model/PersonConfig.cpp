@@ -6,7 +6,7 @@ bool validFriendship(const std::array<std::uint16_t,3>& row) {
 }
 }
 bool PersonConfig::valid() const {
-    if(maxExperience<1200 || maxExperience>3000) return false;
+    if(maxExperience<1000 || maxExperience>3000) return false;
     for(auto value:levels) if(value>0x3FFFF) return false;
     for(const auto& row:friendships) if(!validFriendship(row)) return false;
     return true;
@@ -46,7 +46,7 @@ PackedReadResult PersonConfig::read(std::istream& input) {
             row={static_cast<std::uint16_t>(value&0x3FF),static_cast<std::uint16_t>((value>>10)&0x3FF),static_cast<std::uint16_t>((value>>20)&0x3F)};
             if(value>0x3FFFFFF || !validFriendship(row)) return {PackedReadError::outOfRange,i+1};
         } else {
-            if(value<1200 || value>3000) return {PackedReadError::outOfRange,i+1};
+            if(value<1000 || value>3000) return {PackedReadError::outOfRange,i+1};
             candidate.maxExperience=static_cast<std::uint16_t>(value);
         }
     }

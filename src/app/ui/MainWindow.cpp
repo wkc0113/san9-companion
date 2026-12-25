@@ -23,9 +23,9 @@ class MainWindow final : public ui::Dialog
         tooltip(IDC_STATUS, L"悬停查看运行状态与失败详情。");
         if (!smoke)
         {
-            auto errors = app.load(preference(L"City", L"AutoApply", true),
-                                   preference(L"Extensions", L"SkipDurabilitySiegeSelection", true),
-                                   {preference(L"Extensions", L"ImproveComputerRewardTiming", true),
+            auto errors = app.load(preference(L"City", L"AutoApply", false),
+                                   preference(L"Extensions", L"SkipDurabilitySiegeSelection", false),
+                                   {preference(L"Extensions", L"ImproveComputerRewardTiming", false),
                                     preference(L"Extensions", L"SkipComputerAttackStartDelay", false)});
             for (const auto &error : errors)
                 message(error.file + L"：" + configFileText(error.result));

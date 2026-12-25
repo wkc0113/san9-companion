@@ -390,7 +390,7 @@ class PersonPage final : public ui::Dialog
     bool save()
     {
         int maximum = 0;
-        if (!savePerson() || !saveFriendship() || !number(IDC_MAX_EXPERIENCE, 1200, 3000, maximum))
+        if (!savePerson() || !saveFriendship() || !number(IDC_MAX_EXPERIENCE, 1000, 3000, maximum))
             return false;
         draft.maxExperience = std::uint16_t(maximum);
         return draft.valid();
@@ -692,7 +692,7 @@ bool smokePages(Controller &c)
         if (settings.draft.get(field.controlId) != parametersBefore.get(field.controlId))
             return false;
     settings.destroy();
-    if (!c.configuration().computerWorkTiming.improveRewards || c.configuration().computerWorkTiming.skipAttackStartDelay)
+    if (c.configuration().computerWorkTiming.improveRewards || c.configuration().computerWorkTiming.skipAttackStartDelay)
         return false;
     if (!person.createHidden(IDD_PERSON_CONFIG))
         return false;

@@ -1,5 +1,6 @@
 """Metadata is checked against independent read/save/transfer/DDX evidence."""
 from pathlib import Path
+import json
 import re
 import sys
 import unittest
@@ -17,6 +18,20 @@ class ParameterEvidenceTests(unittest.TestCase):
         self.assertEqual(field['default'], 0)
         lines = (SOURCE_ROOT / '../assets/config/San9PKHardPara.txt').read_text().splitlines()
         self.assertEqual(int(lines[field['line'] - 1]) & field['mask'], 0)
+
+    def test_enable_train_default_enabled(self):
+        generated = json.loads((SOURCE_ROOT / 'generated/parameters.json').read_text(encoding='utf-8'))
+        field = next(f for f in generated['fields'] if f['control_id'] == 1013)
+        self.assertEqual(field['default'], 1)
+        lines = (SOURCE_ROOT / '../assets/config/San9PKHardPara.txt').read_text().splitlines()
+        self.assertEqual(int(lines[field['line'] - 1]) & field['mask'], field['mask'])
+
+    def test_min_durability_zero_default_enabled(self):
+        generated = json.loads((SOURCE_ROOT / 'generated/parameters.json').read_text(encoding='utf-8'))
+        field = next(f for f in generated['fields'] if f['control_id'] == 1060)
+        self.assertEqual(field['default'], 1)
+        lines = (SOURCE_ROOT / '../assets/config/San9PKHardPara.txt').read_text().splitlines()
+        self.assertEqual(int(lines[field['line'] - 1]) & field['mask'], field['mask'])
 
     def test_default_machine_code(self):
         image = PEImage(PROJECT_ROOT / 'recovery/sample-2026/San9PKHard.exe')

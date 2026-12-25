@@ -619,9 +619,16 @@ void launchGame(Dialog &owner)
         return;
     }
     auto path = san9::executableFile(L"San9PK.exe");
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec))
+    {
+        auto steamPath = san9::executableFile(L"San9WPK.exe");
+        if (std::filesystem::exists(steamPath, ec))
+            path = steamPath;
+    }
     auto result =
         ShellExecuteW(owner.endpoint(), L"open", path.c_str(), nullptr, path.parent_path().c_str(), SW_SHOW);
     if (reinterpret_cast<INT_PTR>(result) <= 32)
-        owner.message(L"启动39失败，请确认程序放在39的根目录下。");
+        owner.message(L"启动39失败，请确认程序放在39的根目录下（San9PK.exe 或 San9WPK.exe）。");
 }
 } // namespace ui

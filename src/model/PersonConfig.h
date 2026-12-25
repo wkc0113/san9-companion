@@ -10,7 +10,7 @@ public:
     using FriendshipBytes=std::array<std::uint8_t,FriendshipCount*6>;
     std::array<std::uint32_t,Count> levels{};
     std::array<std::array<std::uint16_t,3>,FriendshipCount> friendships{};
-    std::uint16_t maxExperience=1500;
+    std::uint16_t maxExperience=1000;
     PersonConfig() { levels.fill(0x3FEAA); }
     bool valid() const;
     LevelBytes encodeLevels() const;
